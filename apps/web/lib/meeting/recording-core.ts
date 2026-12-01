@@ -74,6 +74,57 @@ export function partOffsetMs(partIdx: number): number {
   return Math.max(0, Math.trunc(partIdx)) * PART_MS
 }
 
+/** 회의 폴더 이름에 넣는 제목의 최대 길이, 드라이브 목록에서 한 줄로 읽히는 정도 */
+const FOLDER_TITLE_MAX = 60
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** 폴더 이름에 못 쓰거나 내려받을 때 깨지는 글자(/ \ : * ? " < > | 줄바꿈)를 빼고 공백을 모은다 */
+export function folderSafeTitle(title: string | null | undefined): string {
+  const cleaned = (title ?? '')
+    .replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return cleaned.slice(0, FOLDER_TITLE_MAX).trim() || '제목 없음'
+}
+
+export interface RecordingFolderPlace {
+  /** 월 폴더 이름 YYYY-MM */
+  yearMonth: string
+  /** 회의 폴더 이름 「YYYY-MM-DD HH-mm 제목」 */
+  folderName: string
+}
+
+/**
+ * 이 회의의 녹음이 놓일 자리.
+ *
+ * 월과 날짜는 회의 시작 시각(KST)으로 정한다. 올린 시각으로 정하면
+ * 11월 30일 23시 50분에 시작한 회의의 뒤 구간이 12월 폴더로 갈라진다.
+ * 시작 시각이 없으면 회의노트를 만든 시각을 쓴다.
+ */
+export function recordingFolderPlace(input: {
+  meetingAt: string | null | undefined
+  createdAt: string
+  title: string | null | undefined
+}): RecordingFolderPlace {
+  const hasMeetingAt = Boolean(input.meetingAt) && !Number.isNaN(Date.parse(input.meetingAt as string))
+  const base = hasMeetingAt ? (input.meetingAt as string) : input.createdAt
+  const k = new Date(Date.parse(base) + KST_OFFSET_MS)
+  const ym = `${k.getUTCFullYear()}-${pad2(k.getUTCMonth() + 1)}`
+  const stamp = `${ym}-${pad2(k.getUTCDate())} ${pad2(k.getUTCHours())}-${pad2(k.getUTCMinutes())}`
+  return { yearMonth: ym, folderName: `${stamp} ${folderSafeTitle(input.title)}` }
+}
+
+/** 구간 파일 이름 「녹음 01 (0분부터).webm」, 회의 폴더 안에서 순서대로 읽힌다 */
+export function recordingPartFileName(partIdx: number, mime: string | null | undefined): string {
+  const idx = Math.max(0, Math.trunc(partIdx))
+  const startMin = Math.round(partOffsetMs(idx) / 60_000)
+  return `녹음 ${pad2(idx + 1)} (${startMin}분부터).${extensionForMime(mime)}`
+}
+
 export interface RecordingProgress {
   total: number
   transcribed: number

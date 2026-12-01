@@ -135,6 +135,53 @@ export async function refreshTokenIfNeeded(): Promise<OAuth2Client> {
 }
 
 // ── 폴더 ensure ──────────────────────────────────────────────
+/** 드라이브 질의 문자열 안의 값, 역슬래시와 작은따옴표를 이스케이프한다 */
+function driveQueryValue(s: string): string {
+  return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+}
+
+async function listFoldersByName(
+  drive: ReturnType<typeof google.drive>,
+  name: string,
+  parentId?: string,
+): Promise<string[]> {
+  const queryParts = [
+    `name = '${driveQueryValue(name)}'`,
+    "mimeType = 'application/vnd.google-apps.folder'",
+    'trashed = false',
+  ]
+  if (parentId) queryParts.push(`'${driveQueryValue(parentId)}' in parents`)
+  const { data } = await drive.files.list({
+    q: queryParts.join(' and '),
+    fields: 'files(id)',
+    orderBy: 'createdTime',
+    spaces: 'drive',
+  })
+  return (data.files ?? []).map((f) => f.id).filter((id): id is string => Boolean(id))
+}
+
+/** 이름 확인 없이 폴더를 하나 새로 만든다 (회의마다 폴더처럼 이름이 겹쳐도 따로 있어야 할 때) */
+export async function createFolder(name: string, parentId?: string): Promise<string> {
+  const auth = await refreshTokenIfNeeded()
+  const drive = google.drive({ version: 'v3', auth })
+  const createMeta: { name: string; mimeType: string; parents?: string[] } = {
+    name,
+    mimeType: 'application/vnd.google-apps.folder',
+  }
+  if (parentId) createMeta.parents = [parentId]
+  const { data: created } = await drive.files.create({ requestBody: createMeta, fields: 'id' })
+  if (!created.id) throw new Error(`폴더 생성 실패: ${name}`)
+  return created.id
+}
+
+/**
+ * 이름으로 폴더를 찾고 없으면 만든다.
+ *
+ * 드라이브는 같은 이름 폴더를 막지 않는다. 두 요청이 동시에 「없다」를 보고 둘 다 만들면
+ * 같은 이름 폴더가 둘 생기고, 그 뒤 files[0] 이 어느 쪽인지 정해져 있지 않아 파일이 두 곳에 흩어진다.
+ * 그래서 언제나 가장 먼저 만든 것으로 모인다: 찾을 때 만든 순서로 보고,
+ * 내가 만든 뒤 다시 봐서 앞선 것이 있으면 내 것을 지우고 앞선 것을 쓴다.
+ */
 export async function ensureFolder(
   name: string,
   parentId?: string
@@ -142,39 +189,18 @@ export async function ensureFolder(
   const auth = await refreshTokenIfNeeded()
   const drive = google.drive({ version: 'v3', auth })
 
-  // 이미 존재하는 폴더 탐색
-  const queryParts = [
-    `name = '${name.replace(/'/g, "\\'")}'`,
-    "mimeType = 'application/vnd.google-apps.folder'",
-    'trashed = false',
-  ]
-  if (parentId) {
-    queryParts.push(`'${parentId}' in parents`)
+  const found = await listFoldersByName(drive, name, parentId)
+  if (found[0]) return found[0]
+
+  const mine = await createFolder(name, parentId)
+  const after = await listFoldersByName(drive, name, parentId)
+  const first = after[0]
+  if (first && first !== mine) {
+    // 지우기에 실패해도 빈 폴더 하나가 남을 뿐이고 파일은 앞선 폴더로 간다
+    await drive.files.delete({ fileId: mine }).catch(() => undefined)
+    return first
   }
-
-  const { data } = await drive.files.list({
-    q: queryParts.join(' and '),
-    fields: 'files(id, name)',
-    spaces: 'drive',
-  })
-
-  const existing = data.files?.[0]
-  if (existing?.id) return existing.id
-
-  // 폴더 생성
-  const createMeta: { name: string; mimeType: string; parents?: string[] } = {
-    name,
-    mimeType: 'application/vnd.google-apps.folder',
-  }
-  if (parentId) createMeta.parents = [parentId]
-
-  const { data: created } = await drive.files.create({
-    requestBody: createMeta,
-    fields: 'id',
-  })
-
-  if (!created.id) throw new Error(`폴더 생성 실패: ${name}`)
-  return created.id
+  return mine
 }
 
 // ── 파일 업로드 ──────────────────────────────────────────────

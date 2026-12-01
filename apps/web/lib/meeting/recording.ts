@@ -24,21 +24,65 @@ export {
 } from './recording-core.ts'
 export type { PartStatus, RecordingPart, RecordingProgress } from './recording-core.ts'
 
-import { extensionForMime } from './recording-core.ts'
+import { recordingFolderPlace, recordingPartFileName } from './recording-core.ts'
 import type { RecordingPart } from './recording-core.ts'
 
-/** 드라이브 폴더 — 명함 업로드가 쓰는 루트를 공유한다(새 루트를 만들지 않는다) */
+/** 드라이브 폴더, 명함 업로드가 쓰는 루트를 공유한다(새 루트를 만들지 않는다) */
 const ROOT_FOLDER = 'AX사업본부'
 const RECORDING_FOLDER = '회의녹음'
 
-/** 녹음이 저장될 드라이브 폴더 — 월별로 나눠 담는다(한 폴더에 수천 개가 쌓이지 않게) */
-export async function ensureRecordingFolder(yearMonth: string): Promise<string> {
-  // 동적 import — google-drive.ts 가 `@/lib` 별칭을 쓰는데 단위 테스트 러너는 그걸 못 푼다.
-  // 이 파일의 순수 함수(오프셋·mime·진행 문구)는 그것 없이도 검증돼야 한다.
+/** 월 폴더, 회의 폴더를 모아 두는 칸. 한 폴더에 수천 개가 쌓이지 않게 월로 나눈다 */
+async function ensureMonthFolder(yearMonth: string): Promise<string> {
+  // 동적 import: google-drive.ts 가 '@/lib' 별칭을 쓰는데 단위 테스트 러너는 그걸 못 푼다.
   const { ensureFolder } = await import('../google-drive.ts')
   const root = await ensureFolder(ROOT_FOLDER)
   const recordings = await ensureFolder(RECORDING_FOLDER, root)
   return ensureFolder(yearMonth, recordings)
+}
+
+/**
+ * 이 회의의 녹음 폴더. 회의마다 하나이고, 처음 만든 id 를 meeting_notes 에 박아 다시 쓴다(마이그 331).
+ *
+ * 이름으로 찾지 않는다. 같은 날 같은 제목의 회의가 둘이면 이름이 같아도 폴더는 따로여야 한다.
+ * 첫 구간 둘이 동시에 만들면 칸이 비어 있을 때만 쓰는 갱신으로 하나만 이기고,
+ * 진 쪽은 자기 빈 폴더를 지우고 이긴 쪽을 쓴다.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function ensureNoteRecordingFolder(admin: any, noteId: string): Promise<string> {
+  const { data: note, error } = await admin
+    .from('meeting_notes')
+    .select('title, meeting_at, created_at, audio_folder_drive_id')
+    .eq('id', noteId)
+    .maybeSingle()
+  if (error || !note) throw new Error('회의노트를 찾을 수 없어 녹음을 저장하지 못했습니다.')
+  if (note.audio_folder_drive_id) return note.audio_folder_drive_id as string
+
+  const place = recordingFolderPlace({
+    meetingAt: note.meeting_at as string | null,
+    createdAt: note.created_at as string,
+    title: note.title as string | null,
+  })
+  const { createFolder, deleteFile } = await import('../google-drive.ts')
+  const monthId = await ensureMonthFolder(place.yearMonth)
+  const mine = await createFolder(place.folderName, monthId)
+
+  const { data: won } = await admin
+    .from('meeting_notes')
+    .update({ audio_folder_drive_id: mine })
+    .eq('id', noteId)
+    .is('audio_folder_drive_id', null)
+    .select('id')
+  if (Array.isArray(won) && won.length > 0) return mine
+
+  const { data: again } = await admin
+    .from('meeting_notes')
+    .select('audio_folder_drive_id')
+    .eq('id', noteId)
+    .maybeSingle()
+  const winner = again?.audio_folder_drive_id as string | null | undefined
+  if (!winner) throw new Error('녹음 폴더를 정하지 못했습니다. 다시 시도해 주세요.')
+  await deleteFile(mine).catch(() => undefined)
+  return winner
 }
 
 export interface SavePartInput {
@@ -47,8 +91,6 @@ export interface SavePartInput {
   mime: string
   durationSec: number | null
   bytes: Buffer
-  /** 폴더 이름에 쓸 YYYY-MM (KST 기준으로 호출부가 만든다) */
-  yearMonth: string
 }
 
 /**
@@ -80,8 +122,8 @@ export async function saveRecordingPart(
   }
 
   const { uploadFile } = await import('../google-drive.ts')
-  const folderId = await ensureRecordingFolder(input.yearMonth)
-  const name = `${input.noteId}_${String(input.partIdx).padStart(3, '0')}.${extensionForMime(input.mime)}`
+  const folderId = await ensureNoteRecordingFolder(admin, input.noteId)
+  const name = recordingPartFileName(input.partIdx, input.mime)
   // uploadFile 은 fileId 문자열을 돌려준다
   const driveFileId = await uploadFile(input.bytes, name, input.mime, folderId)
 

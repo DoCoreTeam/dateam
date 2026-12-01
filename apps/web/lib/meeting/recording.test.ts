@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   PART_MS, partOffsetMs, isAllowedAudioMime, extensionForMime, summarizeProgress,
+  recordingFolderPlace, folderSafeTitle, recordingPartFileName,
 } from './recording-core.ts'
 import { mapVerboseJson, classifyHttpFailure, readSttSettings } from '../stt/provider.ts'
 
@@ -208,4 +209,58 @@ test('★ 순수 모듈에는 드라이브·DB 가 한 줄도 없다 — 여기 
   const core = readFileSync(new URL('./recording-core.ts', import.meta.url), 'utf-8')
   assert.ok(!core.includes('google-drive'), 'recording-core 가 드라이브를 참조한다')
   assert.ok(!core.includes('supabase'), 'recording-core 가 DB 를 참조한다')
+})
+
+
+// ------------------------------------------------------------
+// 드라이브 자리: 회의마다 폴더, 월은 회의 시작 시각(KST)
+// ------------------------------------------------------------
+
+test('★ 월말 밤에 시작한 회의는 다음 날 올린 구간도 시작한 달 폴더에 남는다', () => {
+  // KST 2026-11-30 23:50 = UTC 14:50
+  const p = recordingFolderPlace({ meetingAt: '2026-11-30T14:50:00Z', createdAt: '2026-12-01T00:30:00Z', title: '주간회의' })
+  assert.equal(p.yearMonth, '2026-11')
+  assert.equal(p.folderName, '2026-11-30 23-50 주간회의')
+})
+
+test('UTC 로는 전날이어도 KST 날짜로 이름 붙인다', () => {
+  // KST 2026-12-01 08:10 = UTC 11-30 23:10
+  const p = recordingFolderPlace({ meetingAt: '2026-11-30T23:10:00Z', createdAt: '2026-11-30T23:10:00Z', title: '아침 회의' })
+  assert.equal(p.yearMonth, '2026-12')
+  assert.equal(p.folderName, '2026-12-01 08-10 아침 회의')
+})
+
+test('시작 시각이 없으면 회의노트를 만든 시각을 쓴다', () => {
+  const p = recordingFolderPlace({ meetingAt: null, createdAt: '2026-10-05T01:00:00Z', title: 'A사 미팅' })
+  assert.equal(p.yearMonth, '2026-10')
+  assert.equal(p.folderName, '2026-10-05 10-00 A사 미팅')
+})
+
+test('제목의 / \\ : 와 줄바꿈은 폴더 이름에서 빠지고, 비면 「제목 없음」', () => {
+  assert.equal(folderSafeTitle('A/B 회의\n2차: 정리'), 'A B 회의 2차 정리')
+  assert.equal(folderSafeTitle('a\\b*?"<>|c'), 'a b c')
+  assert.equal(folderSafeTitle('   '), '제목 없음')
+  assert.equal(folderSafeTitle(null), '제목 없음')
+  assert.equal(folderSafeTitle('가'.repeat(100)).length, 60)
+})
+
+test('구간 파일 이름은 순서와 시작 분을 말한다', () => {
+  assert.equal(recordingPartFileName(0, 'audio/webm;codecs=opus'), '녹음 01 (0분부터).webm')
+  assert.equal(recordingPartFileName(2, 'audio/mp4'), '녹음 03 (20분부터).m4a')
+})
+
+test('★ 저장은 회의 폴더 id 를 DB 에 박고 다시 쓴다, 올린 시각으로 월을 정하지 않는다', () => {
+  const src = readFileSync(new URL('./recording.ts', import.meta.url), 'utf-8')
+  const route = readFileSync(new URL('../../app/api/meeting-notes/[id]/recordings/route.ts', import.meta.url), 'utf-8')
+  assert.ok(src.includes(".is('audio_folder_drive_id', null)"), '폴더 id 를 비어 있을 때만 쓰는 조건부 갱신이 없다')
+  assert.ok(src.includes('ensureNoteRecordingFolder(admin, input.noteId)'), '구간 저장이 회의 폴더를 거치지 않는다')
+  assert.ok(!src.includes('input.noteId}_'), '파일 이름에 회의 id 를 다시 쓴다')
+  assert.ok(!/kstTodayKey|yearMonth/.test(route), '라우트가 올린 시각으로 월을 정한다')
+})
+
+test('★ 같은 이름 폴더가 둘 생기면 가장 먼저 만든 것으로 모인다', () => {
+  const gd = readFileSync(new URL('../google-drive.ts', import.meta.url), 'utf-8')
+  const body = gd.slice(gd.indexOf('export async function ensureFolder'))
+  assert.ok(/orderBy: 'createdTime'/.test(gd), '폴더 찾기가 만든 순서로 보지 않는다')
+  assert.ok(body.includes('first !== mine'), '만든 뒤 다시 확인해 앞선 폴더로 모으지 않는다')
 })

@@ -13,7 +13,6 @@ import {
   isAllowedAudioMime, MAX_PART_BYTES,
 } from '@/lib/meeting/recording'
 import { drainTranscription } from '@/lib/meeting/transcribe-parts'
-import { kstTodayKey } from '@/lib/datetime/kst'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -97,8 +96,6 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       mime: file.type,
       durationSec: Number.isFinite(durationRaw) && durationRaw > 0 ? Math.round(durationRaw) : null,
       bytes,
-      // 폴더는 KST 기준 월별. UTC 로 나누면 매월 1일 새벽 9시간이 지난달 폴더로 간다
-      yearMonth: kstTodayKey().slice(0, 7),
     })
   } catch (e) {
     // 드라이브 연결이 끊겼거나 용량이 찼을 때 여기로 온다 — 조용히 성공한 척하지 않는다
