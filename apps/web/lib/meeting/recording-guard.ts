@@ -102,7 +102,14 @@ export function stepGuard(prev: GuardState, input: GuardInput): GuardStep {
   if (prev.ask && nowMs >= prev.ask.deadlineMs) {
     return { next: { ...base, ask: null }, action: { type: 'stop', reason: prev.ask.kind } }
   }
-  if (!recording) return { next: base, action: { type: 'none' } }
+  if (!recording) {
+    // 멈춘 채 잠들었다 깨도 묻는다, 안 물으면 마이크가 열린 채 세션이 끝없이 남는다 (멈춤은 이미 걸려 있다)
+    if (gapMs > 0 && !prev.ask) {
+      const ask: GuardAsk = { kind: 'slept', deadlineMs: nowMs + ANSWER_WAIT_MS, gapMs }
+      return { next: { ...base, ask }, action: { type: 'none' } }
+    }
+    return { next: base, action: { type: 'none' } }
+  }
 
   if (gapMs > 0) {
     const ask: GuardAsk = { kind: 'slept', deadlineMs: nowMs + ANSWER_WAIT_MS, gapMs }

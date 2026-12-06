@@ -61,10 +61,13 @@ test('답하면 물음이 거둬지고 무음 시계가 새로 열린다', () =>
   assert.equal(step.action.type, 'none')
 })
 
-test('멈춰 있는 동안의 잠듦은 묻지 않는다, 이미 멈춰 있다', () => {
-  const step = stepGuard(initialGuard(T0), { nowMs: T0 + 30 * 3600_000, recording: false, level: null, recordedMs: 0 })
+test('멈춘 채 잠들었다 깨도 묻고 2분 무응답이면 끝낸다, 멈춤은 이미 걸려 있다', () => {
+  const wake = T0 + 30 * 3600_000
+  const step = stepGuard(initialGuard(T0), { nowMs: wake, recording: false, level: null, recordedMs: 0 })
   assert.equal(step.action.type, 'none')
-  assert.equal(step.next.ask, null)
+  assert.equal(step.next.ask?.kind, 'slept')
+  const end = stepGuard(step.next, { nowMs: wake + ANSWER_WAIT_MS, recording: false, level: null, recordedMs: 0 })
+  assert.deepEqual(end.action, { type: 'stop', reason: 'slept' })
 })
 
 test('소리가 15분 없으면 알리고 20분이면 끝낸다', () => {
@@ -175,4 +178,16 @@ test('녹음 패널과 상주 바가 지킴 알림을 그린다', () => {
     assert.match(src, /KEEP_RECORDING_LABEL/)
   }
   assert.match(panel, /guardEndText\(rec\.endedBy\.reason\)/)
+})
+
+test('stop 은 두 번 불려도 한 번만 돈다', () => {
+  assert.match(RECORDER, /const stop = useCallback\(async \(\) => \{[\s\S]{0,200}if \(stoppingRef\.current\) return\s*\n\s*stoppingRef\.current = true/)
+})
+
+test('멈추지 못했으면 그 자리에서 끝낸다', () => {
+  assert.match(RECORDER, /if \(canPause\) pause\(\)[\s\S]{0,120}if \(recorderRef\.current\?\.state !== 'paused'\) \{[\s\S]{0,80}void stop\(\)/)
+})
+
+test('끝낸 까닭은 다음 시작을 누르는 즉시 지운다 (마이크 허락 전)', () => {
+  assert.match(RECORDER, /const start = useCallback\(async \(\) => \{\s*\n\s*setError\(null\)\s*\n\s*setEndedBy\(null\)/)
 })

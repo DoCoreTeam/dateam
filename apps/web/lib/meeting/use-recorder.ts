@@ -315,6 +315,7 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
 
   const start = useCallback(async () => {
     setError(null)
+    setEndedBy(null)
     setState('requesting')
     stoppingRef.current = false
     partIdxRef.current = 0
@@ -352,7 +353,6 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     silenceRef.current = IDLE_MIC_SILENCE
     setMicQuiet(false)
     guardRef.current = initialGuard(startedAt)
-    setEndedBy(null)
 
     // 레벨 미터 — 마이크가 살아 있는지 눈으로 보이게 한다
     try {
@@ -459,6 +459,8 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
   }, [armRotate])
 
   const stop = useCallback(async () => {
+    // 두 번째 부름은 아무것도 안 한다, 정리가 onstop 보다 먼저 돌면 마지막 구간 길이가 벽시계가 된다
+    if (stoppingRef.current) return
     stoppingRef.current = true
     // 멈춘 채로 끝내면 지금 멈춤이 아직 구간 장부에 없다, 넣어야 구간 길이에 기다린 시간이 안 들어간다
     const pausedAt = clockRef.current.pausedAtMs
@@ -508,7 +510,11 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     if (action.type === 'pause') {
       if (action.gapMs > 0) excludeGap(action.gapMs)
       if (canPause) pause()
-      else { setEndedBy(step.next.ask?.kind ?? 'slept'); void stop() }
+      // 멈추지 못했으면(멈춤이 없는 브라우저, 멈추기 실패) 묻지 않고 그 자리에서 끝낸다
+      if (recorderRef.current?.state !== 'paused') {
+        setEndedBy(step.next.ask?.kind ?? 'slept')
+        void stop()
+      }
     } else if (action.type === 'stop') {
       setEndedBy(action.reason)
       void stop()
