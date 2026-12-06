@@ -21,6 +21,7 @@ import { useRecordingSession } from '@/lib/meeting/recording-context'
 import { isLocalNoteId } from '@/lib/offline/local-meeting'
 import { readLocalMemo, saveLocalMemo } from '@/lib/offline/local-memo'
 import { remoteElapsedSec, type RemoteRecording } from '@/lib/meeting/recording-tabs'
+import { KEEP_RECORDING_LABEL, guardNoticeText } from '@/lib/meeting/recording-guard'
 import { ACTION, LOCAL_MEMO_LABEL, LOCAL_MEMO_SAVED, LOCAL_MEMO_SAVE_FAILED } from '@/lib/terms'
 import styles from './recording-bar.module.css'
 
@@ -83,6 +84,7 @@ export default function RecordingBar() {
           {uploading > 0 && <span>구간 {uploading}개 올리는 중</span>}
           {failed > 0 && <span className={styles.failed}>{failed}개 실패</span>}
         </p>
+        {rec.guardNotice && <p className={styles.guard}>{guardNoticeText(rec.guardNotice)}</p>}
       </div>
 
       {/* 연결 없이 시작한 녹음은 갈 화면이 없다, 그래서 기록을 적는 자리를 바가 연다 */}
@@ -92,6 +94,12 @@ export default function RecordingBar() {
         <Link className={styles.go} href={rec.target.href}>
           회의로 <ArrowUpRight size={14} aria-hidden />
         </Link>
+      )}
+
+      {rec.guardNotice?.kind === 'silence' && (
+        <button type="button" className={styles.hold} onClick={rec.keepRecording}>
+          {KEEP_RECORDING_LABEL}
+        </button>
       )}
 
       {/* 잠깐 쉬는 것과 끝내는 것은 다른 일이다 — 어느 화면에 있든 둘 다 손에 닿아야 한다 */}

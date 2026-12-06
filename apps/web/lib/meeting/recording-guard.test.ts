@@ -142,3 +142,37 @@ test('저절로 끝낼 때도 사용자 종료와 같은 stop 길을 탄다 (마
 test('멈춘 채로 끝내면 지금 멈춤을 구간 길이에서 뺀다', () => {
   assert.match(RECORDER, /const pausedAt = clockRef\.current\.pausedAtMs\s*\n\s*if \(pausedAt !== null\) partPausedMsRef\.current \+=/)
 })
+
+/* 화면 문구 — 사실과 남은 시간만, 사용법 안내나 권유 없음 (사용자 지시 2026-12-06) */
+import { countdownText, formatGap, guardEndText, guardNoticeText } from './recording-guard.ts'
+
+test('길이와 남은 시간을 사람 말로', () => {
+  assert.equal(formatGap(30 * 3600_000 + 12 * 60_000), '30시간 12분')
+  assert.equal(formatGap(4 * 3600_000), '4시간')
+  assert.equal(formatGap(20_000), '1분')
+  assert.equal(countdownText(65), '1:05 뒤 종료')
+})
+
+test('알림과 끝낸 까닭 문구', () => {
+  assert.equal(guardNoticeText({ kind: 'slept', gapMs: 30 * 3600_000, secondsLeft: 120 }), '녹음이 30시간 동안 멈춰 있었습니다 · 2:00 뒤 종료')
+  assert.equal(guardNoticeText({ kind: 'long', hours: 4, secondsLeft: 90 }), '녹음 4시간째입니다 · 1:30 뒤 종료')
+  assert.equal(guardNoticeText({ kind: 'silence', silentMs: 15 * 60_000, secondsLeft: 300 }), '15분째 소리가 없습니다 · 5:00 뒤 종료')
+  assert.equal(guardEndText('silence'), '소리가 20분 동안 없어 녹음을 끝냈습니다')
+})
+
+test('지킴 문구에 사용법 안내나 권유가 없다', () => {
+  const src = readFileSync(new URL('./recording-guard.ts', import.meta.url), 'utf8')
+  const strings = src.match(/'[^'\n]*'|`[^`]*`/g) ?? []
+  const said = strings.filter((s) => /[가-힣]/.test(s)).join('\n')
+  assert.doesNotMatch(said, /주세요|하세요|덮으면|덮지|확인해|마세요|권장/)
+})
+
+test('녹음 패널과 상주 바가 지킴 알림을 그린다', () => {
+  const panel = readFileSync(new URL('../../components/meeting/RecordingPanel.tsx', import.meta.url), 'utf8')
+  const bar = readFileSync(new URL('../../components/meeting/RecordingBar.tsx', import.meta.url), 'utf8')
+  for (const src of [panel, bar]) {
+    assert.match(src, /guardNoticeText\(/)
+    assert.match(src, /KEEP_RECORDING_LABEL/)
+  }
+  assert.match(panel, /guardEndText\(rec\.endedBy\.reason\)/)
+})

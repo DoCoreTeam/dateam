@@ -129,7 +129,7 @@ export function stepGuard(prev: GuardState, input: GuardInput): GuardStep {
 /** 화면에 띄울 것, 물음이 무음 알림보다 앞선다 */
 export type GuardNotice =
   | { kind: 'slept'; gapMs: number; secondsLeft: number }
-  | { kind: 'long'; secondsLeft: number }
+  | { kind: 'long'; hours: number; secondsLeft: number }
   | { kind: 'silence'; silentMs: number; secondsLeft: number }
 
 export function guardNotice(state: GuardState, nowMs: number, recording: boolean): GuardNotice | null {
@@ -137,7 +137,7 @@ export function guardNotice(state: GuardState, nowMs: number, recording: boolean
     const secondsLeft = Math.max(0, Math.ceil((state.ask.deadlineMs - nowMs) / 1000))
     return state.ask.kind === 'slept'
       ? { kind: 'slept', gapMs: state.ask.gapMs, secondsLeft }
-      : { kind: 'long', secondsLeft }
+      : { kind: 'long', hours: Math.round((state.nextLongAtMs - LONG_RECORDING_MS) / 3_600_000), secondsLeft }
   }
   if (!recording) return null
   const silentMs = nowMs - state.lastSoundMs
@@ -158,4 +158,43 @@ export function rmsLevel(buf: Uint8Array): number {
     sum += v * v
   }
   return Math.min(1, Math.sqrt(sum / buf.length) * 4)
+}
+
+/*
+  ── 화면 문구 ──
+  사실과 남은 시간만 말한다. 사용법 안내나 권유는 쓰지 않는다 (사용자 지시 2026-12-06 「덮으면 녹음이 멈춰요 같은 멘트는 시스템 멘트가 아니다」).
+  고를 것은 단추가 말한다: 멈춘 녹음은 녹음 패널의 이어하기와 종료, 무음 예고는 {@link KEEP_RECORDING_LABEL}
+*/
+
+/** 무음 종료 예고에 답하는 단추 */
+export const KEEP_RECORDING_LABEL = '계속 녹음'
+
+/** 길이를 사람 말로, 1분 아래는 1분으로 올린다 */
+export function formatGap(ms: number): string {
+  const totalMin = Math.max(1, Math.round(ms / 60_000))
+  const h = Math.floor(totalMin / 60)
+  const m = totalMin % 60
+  if (h === 0) return `${m}분`
+  return m === 0 ? `${h}시간` : `${h}시간 ${m}분`
+}
+
+/** 남은 초를 「1:05 뒤 종료」로 */
+export function countdownText(secondsLeft: number): string {
+  const s = Math.max(0, Math.trunc(secondsLeft))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} 뒤 종료`
+}
+
+/** 지킴 알림 한 줄, 남은 시간까지 */
+export function guardNoticeText(n: GuardNotice): string {
+  const left = countdownText(n.secondsLeft)
+  if (n.kind === 'slept') return `녹음이 ${formatGap(n.gapMs)} 동안 멈춰 있었습니다 · ${left}`
+  if (n.kind === 'long') return `녹음 ${n.hours}시간째입니다 · ${left}`
+  return `${Math.floor(n.silentMs / 60_000)}분째 소리가 없습니다 · ${left}`
+}
+
+/** 저절로 끝낸 까닭 한 줄 */
+export function guardEndText(reason: GuardEndReason): string {
+  if (reason === 'silence') return `소리가 ${formatGap(SILENCE_STOP_MS)} 동안 없어 녹음을 끝냈습니다`
+  if (reason === 'long') return '녹음이 길어져 물었고 답이 없어 끝냈습니다'
+  return '녹음이 멈춘 뒤 답이 없어 끝냈습니다'
 }

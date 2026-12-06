@@ -78,6 +78,8 @@
 .meterFill { display: block; height: 100%; background: var(--success); }
 
 .failed { color: var(--danger); font-weight: 700; }
+/* 녹음 지킴 알림, 잠듦 뒤 멈춤과 무음 종료 예고 */
+.guard { margin: 2px 0 0; font-size: var(--fs-2xs); color: var(--warning); font-weight: 700; }
 
 .go,
 .hold,

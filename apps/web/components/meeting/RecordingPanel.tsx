@@ -22,6 +22,7 @@ import InlineError from '@/components/ui/InlineError'
 import EmptyState from '@/components/ui/EmptyState'
 import LevelMeter from './LevelMeter'
 import { useRecordingSession, useBusyWithOther } from '@/lib/meeting/recording-context'
+import { KEEP_RECORDING_LABEL, guardEndText, guardNoticeText } from '@/lib/meeting/recording-guard'
 import { AUTO_RECORD_PARAM } from '@/lib/meeting/start-flow'
 import { shouldAutoRecord, consumedKey, stripAutoRecordParam } from '@/lib/meeting/auto-record'
 import styles from './recording-panel.module.css'
@@ -75,6 +76,10 @@ export default function RecordingPanel({ noteId, title, href, onTranscribed }: P
   const stopping = mine && rec.state === 'stopping'
   /** 녹음 묶음이 열려 있나 — 멈춰 있어도 열려 있는 것이다 */
   const live = recording || paused || stopping
+  /** 녹음 지킴이 지금 말할 것, 이 회의의 녹음일 때만 */
+  const notice = mine ? rec.guardNotice : null
+  /** 지킴이 이 회의 녹음을 저절로 끝냈으면 그 까닭 */
+  const endedText = !live && rec.endedBy?.noteId === noteId ? guardEndText(rec.endedBy.reason) : null
 
   const refresh = useCallback(async () => {
     try {
@@ -164,6 +169,8 @@ export default function RecordingPanel({ noteId, title, href, onTranscribed }: P
         </p>
       )}
 
+      {endedText && <p className={styles.warn} role="status">{endedText}</p>}
+
       {!live ? (
         <div className={styles.idle}>
           <NbButton
@@ -199,8 +206,8 @@ export default function RecordingPanel({ noteId, title, href, onTranscribed }: P
             *
             * 판정도 순간값이 아니다 — `mic-silence.ts` 가 «몇 초 연속»으로만 뒤집는다.
             */}
-          <p className={styles.micLine} data-quiet={rec.micQuiet && !paused ? '' : undefined} role="status">
-            {paused ? PAUSED_HINT : rec.micQuiet ? MIC_QUIET_HINT : AUTOSAVE_HINT}
+          <p className={styles.micLine} data-quiet={notice || (rec.micQuiet && !paused) ? '' : undefined} role="status">
+            {notice ? guardNoticeText(notice) : paused ? PAUSED_HINT : rec.micQuiet ? MIC_QUIET_HINT : AUTOSAVE_HINT}
           </p>
 
           {/*
@@ -210,6 +217,11 @@ export default function RecordingPanel({ noteId, title, href, onTranscribed }: P
             끝내는 쪽이 오른쪽이다 — 되돌릴 수 없는 것이 바깥이다(§2-3-2 L-6).
           */}
           <div className={styles.liveActions}>
+            {notice?.kind === 'silence' && (
+              <NbButton variant="secondary" onClick={rec.keepRecording} disabled={stopping}>
+                <Mic size={16} /> {KEEP_RECORDING_LABEL}
+              </NbButton>
+            )}
             {rec.canPause && (
               <NbButton
                 variant="secondary"
