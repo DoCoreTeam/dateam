@@ -36,6 +36,25 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.114',
+    date: '2026-12-06',
+    title: '켜 둔 채 잊은 회의 녹음이 끝없이 돌지 않아요',
+    items: [
+      {
+        kind: 'improve',
+        emoji: '🎙️',
+        headline: '컴퓨터가 잠들었다 깨면 녹음이 멈춘 채로 기다려요',
+        detail: '녹음 중에 컴퓨터가 잠들었다 깨면 녹음이 멈추고, 이어하기나 종료를 고를 수 있어요. 2분 안에 고르지 않으면 녹음을 끝내요. 잠든 시간은 녹음 시간에 들어가지 않아요.',
+      },
+      {
+        kind: 'improve',
+        emoji: '🔇',
+        headline: '소리가 오래 없으면 녹음을 끝내요',
+        detail: '소리가 15분 동안 없으면 알려 드리고, 20분이 되면 녹음을 끝내요. 녹음이 4시간을 넘기면 계속할지 물어요.',
+      },
+    ],
+  },
+  {
     version: '0.11.112',
     date: '2026-11-18',
     title: '견적서 거래 조건을 견적마다 고쳐요',
