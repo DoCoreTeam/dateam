@@ -5,6 +5,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   ANSWER_WAIT_MS, LONG_RECORDING_MS, SILENCE_STOP_MS, SILENCE_WARN_MS, SLEEP_GAP_MS,
   guardAnswered, guardNotice, initialGuard, rmsLevel, sleptGapMs, stepGuard,
@@ -113,4 +114,31 @@ test('세기 계산, 무음은 0 이고 1 을 넘지 않는다', () => {
   assert.equal(rmsLevel(new Uint8Array(512).fill(128)), 0)
   assert.equal(rmsLevel(new Uint8Array(512).fill(255)), 1)
   assert.equal(rmsLevel(new Uint8Array(0)), 0)
+})
+
+/*
+  배선 — 판정이 맞아도 녹음기가 안 부르면 소용없다 (단위 시험 초록이 곧 불린다는 뜻이 아니다)
+*/
+const RECORDER = readFileSync(new URL('./use-recorder.ts', import.meta.url), 'utf8')
+
+test('녹음기는 1초 타이머에서 지킴을 돌린다, rAF 가 아니다 (뒤 탭에서도 돈다)', () => {
+  assert.match(RECORDER, /setInterval\(\(\) => tickGuardRef\.current\(\), 1000\)/)
+  assert.match(RECORDER, /stepGuard\(guardRef\.current, \{[\s\S]{0,200}level: sampleLevel\(\)/)
+})
+
+test('잠든 길이를 멈춤 장부와 구간 장부에서 뺀다', () => {
+  assert.match(RECORDER, /if \(action\.gapMs > 0\) excludeGap\(action\.gapMs\)/)
+  assert.match(RECORDER, /function excludeGap[\s\S]{0,300}pausedTotalMs: clockRef\.current\.pausedTotalMs \+ gapMs[\s\S]{0,100}partPausedMsRef\.current \+= gapMs/)
+})
+
+test('회전 타이머가 먼저 돌아도 지킴이 앞선다', () => {
+  assert.match(RECORDER, /rotateTimerRef\.current = setTimeout\(\(\) => \{[\s\S]{0,200}tickGuardRef\.current\(\)[\s\S]{0,80}rec\.stop\(\)/)
+})
+
+test('저절로 끝낼 때도 사용자 종료와 같은 stop 길을 탄다 (마지막 구간이 올라간다)', () => {
+  assert.match(RECORDER, /setEndedBy\(action\.reason\)\s*\n\s*void stop\(\)/)
+})
+
+test('멈춘 채로 끝내면 지금 멈춤을 구간 길이에서 뺀다', () => {
+  assert.match(RECORDER, /const pausedAt = clockRef\.current\.pausedAtMs\s*\n\s*if \(pausedAt !== null\) partPausedMsRef\.current \+=/)
 })

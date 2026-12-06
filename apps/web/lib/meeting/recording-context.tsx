@@ -26,6 +26,7 @@ import {
   type RecorderPartStatus,
   type RecorderState,
 } from './use-recorder.ts'
+import type { GuardEndReason, GuardNotice } from './recording-guard.ts'
 import * as blobStore from '../offline/blob-store.ts'
 import {
   HEARTBEAT_MS, activeRemote, applyTabMessage, newTabId, openRecordingChannel, parseTabMessage,
@@ -59,6 +60,12 @@ interface RecordingContextValue {
   subscribeLevel: (fn: (level: number) => void) => () => void
   /** 소리가 지속해서 안 잡히나 — 전환이 있을 때만 바뀐다 */
   micQuiet: boolean
+  /** 녹음 지킴이 지금 말할 것 (잠듦 뒤 멈춤, 4시간째 물음, 무음 종료 예고) */
+  guardNotice: GuardNotice | null
+  /** 녹음 지킴이 저절로 끝낸 까닭과 그 회의, 다음 시작 때 지워진다 */
+  endedBy: { reason: GuardEndReason; noteId: string } | null
+  /** 무음 종료 예고에 「계속 녹음」으로 답한다 */
+  keepRecording: () => void
   parts: RecorderPartStatus[]
   error: string | null
   supported: boolean
@@ -83,6 +90,7 @@ const RecordingContext = createContext<RecordingContextValue | null>(null)
 const IDLE: RecordingContextValue = {
   target: null, state: 'idle', elapsedSec: 0, parts: [], error: null,
   subscribeLevel: () => () => {}, micQuiet: false,
+  guardNotice: null, endedBy: null, keepRecording: () => {},
   supported: false, canPause: false, uploadTick: 0, remote: null,
   start: async () => {}, pause: () => {}, resume: () => {},
   stop: async () => {}, clearError: () => {},
@@ -118,6 +126,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
    * 이미 돌고 있는 `MediaRecorder.onstop` 클로저는 **예전 콜백을 붙들고 있어** 업로드가 옛 노트로 간다.
    */
   const targetRef = useRef<RecordingTarget | null>(null)
+  /** 마지막으로 녹음한 회의, 지킴이 저절로 끝낸 뒤 대상이 비어도 어느 회의의 일인지 안다 */
+  const lastNoteIdRef = useRef<string | null>(null)
   const [target, setTarget] = useState<RecordingTarget | null>(null)
   const [uploadTick, setUploadTick] = useState(0)
 
@@ -273,6 +283,7 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     // 동시 녹음 금지 — 돌고 있으면 조용히 무시하지 않고 그대로 둔다(화면이 먼저 막는다)
     if (targetRef.current && (rec.state === 'recording' || rec.state === 'paused' || rec.state === 'stopping')) return
     targetRef.current = next
+    lastNoteIdRef.current = next.noteId
     setTarget(next)
     await rec.start()
   }, [rec, remote])
@@ -305,12 +316,21 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [rec.state, rec.parts])
 
+  const endedNoteId = lastNoteIdRef.current
+  const endedBy = useMemo(
+    () => (rec.endedBy && endedNoteId ? { reason: rec.endedBy, noteId: endedNoteId } : null),
+    [rec.endedBy, endedNoteId],
+  )
+
   const value = useMemo<RecordingContextValue>(() => ({
     target,
     state: rec.state,
     elapsedSec: rec.elapsedSec,
     subscribeLevel: rec.subscribeLevel,
     micQuiet: rec.micQuiet,
+    guardNotice: rec.guardNotice,
+    endedBy,
+    keepRecording: rec.keepRecording,
     parts: rec.parts,
     error: rec.error,
     supported: rec.supported,
@@ -323,7 +343,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
     stop,
     clearError: () => {},
   }), [
-    target, rec.state, rec.elapsedSec, rec.subscribeLevel, rec.micQuiet, rec.parts,
+    target, rec.state, rec.elapsedSec, rec.subscribeLevel, rec.micQuiet, rec.guardNotice, endedBy,
+    rec.keepRecording, rec.parts,
     rec.error, rec.supported, rec.canPause, rec.pause, rec.resume, uploadTick, remote, start, stop,
   ])
 

@@ -26,9 +26,13 @@ import {
 } from './mic-silence.ts'
 import { PART_MS } from './recording-core.ts'
 import {
-  elapsedSecAt, partDurationSec, remainingMs,
+  elapsedSecAt, partDurationSec, pausedMsAt, remainingMs,
   type PauseClock,
 } from './recording-clock.ts'
+import {
+  guardAnswered, guardNotice, initialGuard, rmsLevel, stepGuard,
+  type GuardEndReason, type GuardNotice, type GuardState,
+} from './recording-guard.ts'
 // ⚠️ recording.ts 를 가리키면 안 된다 — 그 파일은 드라이브 저장을 함께 갖고 있어,
 // 동적 import 라도 번들러가 googleapis 를 클라이언트로 끌고 들어와 앱 전체가 500 이 된다(v0.7.578 실측).
 
@@ -75,6 +79,15 @@ export interface UseRecorder {
    * 전환이 있을 때만 바뀌므로 이 값이 리렌더를 만들어도 초당 몇 번이 아니다.
    */
   micQuiet: boolean
+  /**
+   * 녹음 지킴이 지금 말할 것 (`recording-guard.ts`): 잠들었다 깨서 멈춘 것, 4시간째 물음, 무음 종료 예고.
+   * 남은 초가 바뀔 때만 새 값이 된다
+   */
+  guardNotice: GuardNotice | null
+  /** 녹음 지킴이 저절로 끝냈으면 그 까닭, 다음 시작 때 지워진다 */
+  endedBy: GuardEndReason | null
+  /** 무음 종료 예고에 「계속 녹음」으로 답한다 */
+  keepRecording: () => void
   parts: RecorderPartStatus[]
   error: string | null
   /** 브라우저가 녹음을 지원하나 — 지원 안 하면 버튼을 그리지 않는다 */
@@ -129,6 +142,8 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
   const [state, setState] = useState<RecorderState>('idle')
   const [elapsedSec, setElapsedSec] = useState(0)
   const [micQuiet, setMicQuiet] = useState(false)
+  const [notice, setNotice] = useState<GuardNotice | null>(null)
+  const [endedBy, setEndedBy] = useState<GuardEndReason | null>(null)
   const [parts, setParts] = useState<RecorderPartStatus[]>([])
   const [error, setError] = useState<string | null>(null)
   const [supported, setSupported] = useState(true)
@@ -140,6 +155,12 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
   const rotateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
+  /** 무음 지킴이 1초마다 세기를 읽는 곳, rAF 는 뒤 탭에서 안 돌기 때문에 따로 읽는다 */
+  const analyserRef = useRef<{ node: AnalyserNode; buf: Uint8Array<ArrayBuffer> } | null>(null)
+  /** 녹음 지킴 상태 (`recording-guard.ts`), 1초 타이머가 갱신한다 */
+  const guardRef = useRef<GuardState>(initialGuard(0))
+  /** 화면에 보낸 마지막 지킴 알림, 같은 값이면 다시 그리지 않는다 */
+  const noticeKeyRef = useRef('')
   const rafRef = useRef<number | null>(null)
   /** 미터 구독자 — 리액트를 거치지 않고 값을 받는다 */
   const levelSubsRef = useRef<Set<(level: number) => void>>(new Set())
@@ -164,6 +185,8 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
   const pausedRef = useRef(false)
   /** 무음 준비 시간의 기준. 이어한 직후에는 다시 준비 시간을 준다 */
   const silenceAnchorRef = useRef(0)
+  /** 1초 타이머와 회전 타이머가 부르는 지킴, 렌더마다 최신 함수로 바뀐다 */
+  const tickGuardRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     const ok = typeof navigator !== 'undefined' && !!navigator.mediaDevices && pickMimeType() !== null
@@ -190,7 +213,10 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     streamRef.current = null
     void audioCtxRef.current?.close().catch(() => {})
     audioCtxRef.current = null
+    analyserRef.current = null
     recorderRef.current = null
+    noticeKeyRef.current = ''
+    setNotice(null)
     // 미터를 0 으로 되돌리고 무음 판정도 초기화한다 —
     // 안 하면 다음 녹음이 «이미 조용한» 상태로 시작해 경고부터 뜬다
     lastLevelRef.current = 0
@@ -250,6 +276,8 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     if (rotateTimerRef.current) clearTimeout(rotateTimerRef.current)
     rotateDeadlineRef.current = Date.now() + ms
     rotateTimerRef.current = setTimeout(() => {
+      // 깨어난 직후 회전이 먼저 돌면 잠든 시간이 구간 길이에 들어간다, 지킴을 먼저 돌린다
+      tickGuardRef.current()
       if (rec.state === 'recording') rec.stop()
     }, ms)
   }, [])
@@ -323,6 +351,8 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     silenceAnchorRef.current = startedAt
     silenceRef.current = IDLE_MIC_SILENCE
     setMicQuiet(false)
+    guardRef.current = initialGuard(startedAt)
+    setEndedBy(null)
 
     // 레벨 미터 — 마이크가 살아 있는지 눈으로 보이게 한다
     try {
@@ -335,6 +365,7 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
         analyser.fftSize = 512
         source.connect(analyser)
         const buf = new Uint8Array(analyser.frequencyBinCount)
+        analyserRef.current = { node: analyser, buf }
         const loop = () => {
           /*
             멈춰 있으면 **미터도 멈춘다.** 마이크 트랙은 살아 있으므로 그대로 두면
@@ -350,12 +381,7 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
             return
           }
           analyser.getByteTimeDomainData(buf)
-          let sum = 0
-          for (let i = 0; i < buf.length; i += 1) {
-            const v = (buf[i] - 128) / 128
-            sum += v * v
-          }
-          const lvl = Math.min(1, Math.sqrt(sum / buf.length) * 4)
+          const lvl = rmsLevel(buf)
 
           // 미터는 리액트를 거치지 않는다 — 여기서 setState 를 하면 초당 60번 리렌더된다
           lastLevelRef.current = lvl
@@ -379,7 +405,7 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
       }
     } catch { /* 레벨 미터가 없어도 녹음은 된다 */ }
 
-    tickRef.current = setInterval(() => setElapsedSec(elapsedSecAt(clockRef.current, Date.now())), 1000)
+    tickRef.current = setInterval(() => tickGuardRef.current(), 1000)
     spawnRecorder(mime, Date.now())
     setState('recording')
   }, [spawnRecorder])
@@ -426,6 +452,7 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
     silenceAnchorRef.current = now
     silenceRef.current = IDLE_MIC_SILENCE
     setMicQuiet(false)
+    guardRef.current = guardAnswered(guardRef.current, now)
     setElapsedSec(elapsedSecAt(clockRef.current, now))
     armRotate(rec, rotateRemainingMsRef.current)
     setState('recording')
@@ -433,14 +460,85 @@ export function useMeetingRecorder({ onPart }: UseRecorderOptions): UseRecorder 
 
   const stop = useCallback(async () => {
     stoppingRef.current = true
+    // 멈춘 채로 끝내면 지금 멈춤이 아직 구간 장부에 없다, 넣어야 구간 길이에 기다린 시간이 안 들어간다
+    const pausedAt = clockRef.current.pausedAtMs
+    if (pausedAt !== null) partPausedMsRef.current += Math.max(0, Date.now() - pausedAt)
+    guardRef.current = { ...guardRef.current, ask: null }
     setState('stopping')
     const rec = recorderRef.current
     if (rec && rec.state !== 'inactive') rec.stop()
     else { cleanup(); setState('idle') }
   }, [cleanup])
 
+  /** 지킴이 말할 것을 화면에 보낸다, 같은 값이면 다시 그리지 않는다 */
+  const publishNotice = useCallback((nowMs: number) => {
+    const next = guardNotice(guardRef.current, nowMs, recorderRef.current?.state === 'recording')
+    const key = next ? JSON.stringify(next) : ''
+    if (key === noticeKeyRef.current) return
+    noticeKeyRef.current = key
+    setNotice(next)
+  }, [])
+
+  /** 무음 종료 예고에 답한다, 무음 시계가 처음부터 다시 돈다 */
+  const keepRecording = useCallback(() => {
+    const now = Date.now()
+    guardRef.current = guardAnswered(guardRef.current, now)
+    publishNotice(now)
+  }, [publishNotice])
+
+  /**
+   * 1초마다 녹음 지킴을 돌린다 (`recording-guard.ts`).
+   *
+   * 잠들었다 깨면 잠든 길이를 멈춤 장부에 넣고 멈춘다, 그래야 경과와 구간 길이에 잠든 시간이 안 들어간다.
+   * 세기는 rAF 미터가 아니라 여기서 직접 읽는다, 뒤에 깔린 탭은 rAF 가 안 돈다.
+   * 오디오가 깨어나지 못했으면(suspended) 세기를 모르는 것으로 둔다, 0 으로 읽으면 말하는 중에 무음으로 끝낸다
+   */
+  tickGuardRef.current = () => {
+    const now = Date.now()
+    if (stoppingRef.current) return
+    const rec = recorderRef.current
+    const step = stepGuard(guardRef.current, {
+      nowMs: now,
+      recording: rec?.state === 'recording',
+      level: sampleLevel(),
+      recordedMs: Math.max(0, now - clockRef.current.startedAtMs - pausedMsAt(clockRef.current, now)),
+    })
+    guardRef.current = step.next
+    const action = step.action
+    if (action.type === 'pause') {
+      if (action.gapMs > 0) excludeGap(action.gapMs)
+      if (canPause) pause()
+      else { setEndedBy(step.next.ask?.kind ?? 'slept'); void stop() }
+    } else if (action.type === 'stop') {
+      setEndedBy(action.reason)
+      void stop()
+    }
+    setElapsedSec(elapsedSecAt(clockRef.current, now))
+    publishNotice(now)
+  }
+
+  /** 이번 1초의 마이크 세기, 모르면 null */
+  function sampleLevel(): number | null {
+    const a = analyserRef.current
+    const ctx = audioCtxRef.current
+    if (!a || !ctx) return null
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {})
+      return null
+    }
+    a.node.getByteTimeDomainData(a.buf)
+    return rmsLevel(a.buf)
+  }
+
+  /** 잠들어 있던 길이를 녹음 시계에서 뺀다, 회전 시각도 그만큼 미룬다 */
+  function excludeGap(gapMs: number): void {
+    clockRef.current = { ...clockRef.current, pausedTotalMs: clockRef.current.pausedTotalMs + gapMs }
+    partPausedMsRef.current += gapMs
+    rotateDeadlineRef.current += gapMs
+  }
+
   return {
-    state, elapsedSec, subscribeLevel, micQuiet, parts, error,
-    supported, canPause, start, pause, resume, stop,
+    state, elapsedSec, subscribeLevel, micQuiet, guardNotice: notice, endedBy, keepRecording,
+    parts, error, supported, canPause, start, pause, resume, stop,
   }
 }
