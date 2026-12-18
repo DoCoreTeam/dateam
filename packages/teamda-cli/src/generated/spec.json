@@ -4,7 +4,7 @@
   "title": "사내 자동화 API",
   "version": "1",
   "description": "지금 배포된 사내 자동화 API 의 엔드포인트 전체입니다. 모든 요청에 X-API-Key 헤더(또는 Authorization: Bearer <키>)가 필요하고, 키는 「내 키 관리」에서 발급합니다. 배포가 바뀌면 이 스펙도 함께 바뀌므로 코드 생성 전에 다시 받아 쓰세요.",
-  "x-spec-hash": "1a6f5b571173a89f"
+  "x-spec-hash": "5ed85fcc6da84154"
  },
  "servers": [
   {
@@ -29953,8 +29953,16 @@
          "isDefault": {
           "type": "boolean"
          },
+         "kind": {
+          "type": "string",
+          "description": "종류 SERVICE(용역) PARTNERSHIP(제휴) NDA(비밀유지), 비우면 없음"
+         },
          "name": {
           "type": "string"
+         },
+         "polite": {
+          "type": "boolean",
+          "description": "참이면 작성 중 본문 문장 끝을 「~합니다」 꼴로 바꾼다 (I08b)"
          },
          "sourceAttachmentId": {
           "type": "string"
@@ -30158,6 +30166,10 @@
           "type": "string"
          },
          "parties": {},
+         "polite": {
+          "type": "boolean",
+          "description": "참이면 본문 문장 끝을 「~합니다」 꼴로 바꿔 다음 버전으로 남긴다 (I08b) — 웹 단추와 같은 함수"
+         },
          "refill": {},
          "title": {}
         }
@@ -32576,6 +32588,10 @@
          "sourceSnapshotId": {
           "type": "string",
           "description": "원본 조각(첨부 id). **만들 때가 아니라 여기로 온다** — 견적이 생긴 뒤에야"
+         },
+         "supplier": {
+          "type": "object",
+          "description": "이 견적만의 공급자 주소 전화 팩스. 빈 값은 회사 설정 값으로 돌린다, 작성 중일 때만 (I08c)"
          },
          "supplyRoundingUnit": {
           "description": "공급가 절사도 안 주면 저장된 것 그대로"
@@ -41480,8 +41496,16 @@
          "isDefault": {
           "type": "boolean"
          },
+         "kind": {
+          "type": "string",
+          "description": "종류 SERVICE(용역) PARTNERSHIP(제휴) NDA(비밀유지), 비우면 없음"
+         },
          "name": {
           "type": "string"
+         },
+         "polite": {
+          "type": "boolean",
+          "description": "참이면 작성 중 본문 문장 끝을 「~합니다」 꼴로 바꾼다 (I08b)"
          },
          "sourceAttachmentId": {
           "type": "string"
@@ -54462,6 +54486,14 @@
     "x-kind": "route",
     "x-internal": "/api/crm/contract-templates/from-file",
     "parameters": [
+     {
+      "name": "kind",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
      {
       "name": "dryRun",
       "in": "query",
