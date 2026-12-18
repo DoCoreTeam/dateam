@@ -297,6 +297,8 @@ model CrmCompany {
   industry       String?
   employeeRange  String? // 예: "1-10", "11-50"
   region         String?
+  bizNo          String? // 사업자등록번호 — 계약 당사자 칸이 읽는다 (마이그 333)
+  address        String? // 사업장 주소 — 계약 당사자 칸이 읽는다 (마이그 333)
   descriptionMd  String?
   ownerId        String?
   createdById    String? // CrmMember.id — 등록한 사람. 바뀌지 않는다

@@ -43,6 +43,8 @@ interface Company {
   domain: string | null
   industry: string | null
   region: string | null
+  bizNo: string | null
+  address: string | null
   employeeRange: string | null
   descriptionMd: string | null
   version: number
@@ -177,6 +179,12 @@ export default function CompanyDetail({ companyId }: { companyId: string }) {
               <RecordField label="지역" field="region"
                 verified={verify.verified.includes('region')}
                 onToggleVerified={verify.toggle}>{company.region}</RecordField>
+              <RecordField label="사업자등록번호" field="bizNo"
+                verified={verify.verified.includes('bizNo')}
+                onToggleVerified={verify.toggle}>{company.bizNo}</RecordField>
+              <RecordField label="주소" field="address"
+                verified={verify.verified.includes('address')}
+                onToggleVerified={verify.toggle}>{company.address}</RecordField>
               <RecordField label="규모" field="employeeRange"
                 verified={verify.verified.includes('employeeRange')}
                 onToggleVerified={verify.toggle}>{company.employeeRange ? `${company.employeeRange}명` : null}</RecordField>

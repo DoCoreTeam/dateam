@@ -32,7 +32,7 @@ const MODEL: Record<string, string> = {
  * "잠갔다고 생각했는데 안 잠긴" 상태가 가장 나쁘다.
  */
 const FIELDS: Record<string, readonly string[]> = {
-  company: ['name', 'domain', 'industry', 'region', 'employeeRange', 'descriptionMd'],
+  company: ['name', 'domain', 'industry', 'region', 'bizNo', 'address', 'employeeRange', 'descriptionMd'],
   person: ['name', 'email', 'phone', 'title', 'companyId'],
   deal: ['name', 'amountMinor', 'currency', 'closeDate', 'ownerId'],
 }

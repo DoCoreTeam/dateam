@@ -17,6 +17,8 @@ export interface CompanyDraft {
   domain?: string | null
   industry?: string | null
   region?: string | null
+  bizNo?: string | null
+  address?: string | null
   employeeRange?: string | null
   descriptionMd?: string | null
   /** 수정일 때만. 낙관적 잠금의 근거다 */
@@ -37,6 +39,8 @@ export default function CompanyFormModal({ initial, onClose, onSaved }: Props) {
   const [domain, setDomain] = useState(initial?.domain ?? '')
   const [industry, setIndustry] = useState(initial?.industry ?? '')
   const [region, setRegion] = useState(initial?.region ?? '')
+  const [bizNo, setBizNo] = useState(initial?.bizNo ?? '')
+  const [address, setAddress] = useState(initial?.address ?? '')
   const [employeeRange, setEmployeeRange] = useState(initial?.employeeRange ?? '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,6 +54,8 @@ export default function CompanyFormModal({ initial, onClose, onSaved }: Props) {
         domain: domain || null,
         industry: industry || null,
         region: region || null,
+        bizNo: bizNo || null,
+        address: address || null,
         employeeRange: employeeRange || null,
       }
       // 수정이면 화면이 들고 있던 버전을 함께 보낸다 — 그 사이 누가 고쳤으면 서버가 막는다
@@ -134,6 +140,29 @@ export default function CompanyFormModal({ initial, onClose, onSaved }: Props) {
               className="input-field"
               value={region}
               onChange={(e) => setRegion(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 'var(--space-3)' }}>
+          <div>
+            <label className="label" htmlFor="crm-company-bizno">사업자등록번호</label>
+            <input
+              id="crm-company-bizno"
+              className="input-field"
+              value={bizNo}
+              onChange={(e) => setBizNo(e.target.value)}
+              placeholder="000-00-00000"
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="crm-company-address">주소</label>
+            <input
+              id="crm-company-address"
+              className="input-field"
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="계약서 당사자 칸에 들어갑니다"
             />
           </div>
         </div>

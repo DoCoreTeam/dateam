@@ -31,6 +31,10 @@ export interface CompanyRow {
   industry: string | null
   employeeRange: string | null
   region: string | null
+  /** 사업자등록번호 — 계약 당사자 칸이 읽는다 */
+  bizNo: string | null
+  /** 사업장 주소 — 계약 당사자 칸이 읽는다 */
+  address: string | null
   descriptionMd: string | null
   ownerId: string | null
   /** 등록한 사람(CrmMember.id). 비어 있으면 기록이 없는 것이다 */
@@ -44,7 +48,7 @@ export interface CompanyRow {
 
 const SELECT = {
   id: true, name: true, domain: true, industry: true, employeeRange: true,
-  region: true, descriptionMd: true, ownerId: true, createdById: true, version: true, updatedAt: true,
+  region: true, bizNo: true, address: true, descriptionMd: true, ownerId: true, createdById: true, version: true, updatedAt: true,
 } as const
 
 export interface CompanyInput {
@@ -53,9 +57,15 @@ export interface CompanyInput {
   industry?: string | null
   employeeRange?: string | null
   region?: string | null
+  /** 사업자등록번호, 계약 당사자 칸에 들어간다 */
+  bizNo?: string | null
+  /** 사업장 주소, 계약 당사자 칸에 들어간다 */
+  address?: string | null
   descriptionMd?: string | null
   ownerId?: string | null
 }
+
+const MAX_BIZ_TEXT = 500
 
 /** 저장 직전 정규화. 여기를 거치지 않고 DB 로 가는 길이 없어야 한다 */
 function normalizeInput(input: CompanyInput): Record<string, unknown> {
@@ -68,6 +78,8 @@ function normalizeInput(input: CompanyInput): Record<string, unknown> {
   if (input.industry !== undefined) out.industry = normalizeText(input.industry)
   if (input.employeeRange !== undefined) out.employeeRange = normalizeText(input.employeeRange)
   if (input.region !== undefined) out.region = normalizeText(input.region)
+  if (input.bizNo !== undefined) out.bizNo = normalizeText(input.bizNo)?.slice(0, MAX_BIZ_TEXT) || null
+  if (input.address !== undefined) out.address = normalizeText(input.address)?.slice(0, MAX_BIZ_TEXT) || null
   if (input.descriptionMd !== undefined) out.descriptionMd = input.descriptionMd?.trim() || null
   if (input.ownerId !== undefined) out.ownerId = input.ownerId || null
   return out
