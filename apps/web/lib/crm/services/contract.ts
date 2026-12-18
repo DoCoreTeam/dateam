@@ -120,6 +120,8 @@ export function checkManualFields(input: unknown): Record<string, string> {
   for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
     if (key.startsWith(BLANK_PREFIX)) { out[key] = checkedBlank(key, raw); continue }
     const def = fieldByKey(key)
+    // 본문의 [용역명] 은 이름 그대로 「용역명」 으로도 받는다 — blank. 머리를 모르는 CLI 사용자가 막히지 않게 (P0190 I03)
+    if (!def && isBlankName(key)) { out[`${BLANK_PREFIX}${key}`] = checkedBlank(`${BLANK_PREFIX}${key}`, raw); continue }
     if (!def || def.kind === 'block' || def.aliasOf !== undefined || key === 'contract.no') throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
     const value = typeof raw === 'string' ? raw.trim() : ''
     if (value.length > (def.kind === 'longtext' || def.kind === 'payment' ? MAX_LONG_FIELD_VALUE : MAX_FIELD_VALUE)) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.fieldTooLong(def.label), { field: key })
