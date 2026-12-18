@@ -13,11 +13,11 @@ import WaitProgress from '@/components/ui/WaitProgress'
 import { useCanEdit } from '@/lib/crm/ui/can-edit'
 import { quoteWaitProgress } from '@/lib/crm/ui/quote-read-progress'
 import { ACTION } from '@/lib/terms'
-import { CONTRACT_FROM_FILE } from '@/lib/terms/contract-doc'
+import { CONTRACT_FROM_FILE, CONTRACT_TEMPLATE, CONTRACT_TEMPLATE_KIND, CONTRACT_TEMPLATE_KIND_KEYS } from '@/lib/terms/contract-doc'
 import styles from '@/components/ui/crm/contract/contract.module.css'
 
 export interface FromFileResult {
-  template: { id: string; name: string; version: number; currentVersionNo: number | null; businessTypeKey: string | null; isDefault: boolean; draftBody: unknown }
+  template: { id: string; name: string; kind: string | null; version: number; currentVersionNo: number | null; businessTypeKey: string | null; isDefault: boolean; draftBody: unknown }
   applied: number
   rejected: number
   /** 지운 주민등록번호 수 */
@@ -57,6 +57,7 @@ export function resultLines(r: FromFileResult): string[] {
 
 export default function ContractTemplateFromFile({ onClose, onCreated }: Props) {
   const [file, setFile] = useState<File | null>(null)
+  const [kind, setKind] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const canEdit = useCanEdit()
@@ -82,6 +83,7 @@ export default function ContractTemplateFromFile({ onClose, onCreated }: Props) 
     try {
       const form = new FormData()
       form.append('file', file)
+      if (kind) form.append('kind', kind)
       const res = await fetch('/api/crm/contract-templates/from-file', { method: 'POST', body: form })
       if (!res.ok) {
         let message: string = CONTRACT_FROM_FILE.failed
@@ -120,6 +122,11 @@ export default function ContractTemplateFromFile({ onClose, onCreated }: Props) 
           onChange={(e) => { setError(null); setFile(e.target.files?.[0] ?? null) }}
         />
         <span className={styles.footNote}>{CONTRACT_FROM_FILE.accept}</span>
+        <label className="label" htmlFor="ct-file-kind">{CONTRACT_TEMPLATE.kind}</label>
+        <select id="ct-file-kind" className="input-field" value={kind} disabled={busy} onChange={(e) => setKind(e.target.value)}>
+          <option value="">{CONTRACT_TEMPLATE.kindNone}</option>
+          {CONTRACT_TEMPLATE_KIND_KEYS.map((k) => <option key={k} value={k}>{CONTRACT_TEMPLATE_KIND[k]}</option>)}
+        </select>
         {busy && (() => {
           const w = quoteWaitProgress({ phase: 'reading', elapsedMs, fileName: file?.name ?? '', fileBytes: file?.size ?? 0 })
           return <WaitProgress message={w.message} elapsedLabel={w.elapsedLabel} reassure={w.reassure} />

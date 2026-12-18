@@ -5,6 +5,9 @@ import { docxClauses, groupBlocks, isDocx, topBlocks } from './contract-docx-imp
 import { buildDraft } from './contract-from-file.ts'
 import { checkTemplateKind, TEMPLATE_KINDS } from './contract-template.ts'
 import { CrmError } from '../domain/errors.ts'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CONTRACT_TEMPLATE_KIND, CONTRACT_TEMPLATE_KIND_KEYS } from '../../terms/contract-doc.ts'
 import { sanitizeClauseHtml } from '../domain/contract-body.ts'
 
 // 합성 견본 — 회사 실제 계약서 모양(굵은 제목, 원문자 항, 표, 날인부)을 지어서 만든다
@@ -69,4 +72,14 @@ test('템플릿 종류는 용역 제휴 비밀유지 셋만 받는다', () => {
   assert.equal(checkTemplateKind(''), null)
   assert.equal(checkTemplateKind(null), null)
   assert.throws(() => checkTemplateKind('LEASE'), (e) => e instanceof CrmError && e.code === 'VALIDATION_FAILED')
+})
+
+test('화면 셋이 같은 종류 목록을 쓴다 — 파일로 만들기, 템플릿 고치기, 계약서 만들기', () => {
+  const app = (p: string) => readFileSync(join(import.meta.dirname, '../../../app/(crm)/crm', p), 'utf8')
+  assert.deepEqual(Object.keys(CONTRACT_TEMPLATE_KIND), [...CONTRACT_TEMPLATE_KIND_KEYS])
+  assert.match(app('settings/ContractTemplateFromFile.tsx'), /form\.append\('kind', kind\)/)
+  assert.match(app('settings/ContractTemplateFromFile.tsx'), /CONTRACT_TEMPLATE_KIND_KEYS\.map/)
+  assert.match(app('settings/ContractTemplatesCard.tsx'), /kind: d\.kind \|\| null/)
+  assert.match(app('settings/ContractTemplatesCard.tsx'), /CONTRACT_TEMPLATE_KIND_KEYS\.map/)
+  assert.match(app('contracts/ContractCreateModal.tsx'), /\{templateLabel\(t\)\}/)
 })

@@ -14,10 +14,10 @@ import { CrmError } from '../domain/errors.ts'
 import { normalizeText } from '../domain/normalize.ts'
 import { normalizeClauses, ClauseInputError, type Clause } from '../domain/contract-body.ts'
 import { scanTokens, fieldToken } from '../domain/contract-fields.ts'
-import { CONTRACT_MSG } from '../../terms/contract-doc.ts'
+import { CONTRACT_MSG, CONTRACT_TEMPLATE_KIND_KEYS } from '../../terms/contract-doc.ts'
 
 /** 템플릿 종류 — 용역 제휴 비밀유지 (P0189 I07). 이름은 lib/terms 의 CONTRACT_TEMPLATE_KIND */
-export const TEMPLATE_KINDS = ['SERVICE', 'PARTNERSHIP', 'NDA'] as const
+export const TEMPLATE_KINDS = CONTRACT_TEMPLATE_KIND_KEYS
 export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
 
 /** 빈 값은 종류 없음(null), 모르는 값은 막는다 */

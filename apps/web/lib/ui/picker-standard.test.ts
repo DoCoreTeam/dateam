@@ -59,6 +59,11 @@ const CONVERTED = ['app/admin/access/AccessClient.tsx']
 const WHY_SELECT: Readonly<Record<string, string>> = {
   // 지급 일정(P0184 I12a) — 값은 서버 스키마(contract-payment.ts)가 정한 닫힌 목록이다
   // 칸 정의의 고를 값(P0189 I05) — 지금은 부가세 포함 별도 둘, contract-fields.ts options 가 정한다
+  // 템플릿 종류(P0189 I08) — 용역 제휴 비밀유지 셋, lib/terms CONTRACT_TEMPLATE_KIND_KEYS 가 정한다
+  'app/(crm)/crm/settings/ContractTemplateFromFile.tsx#CONTRACT_TEMPLATE_KIND_KEYS':
+    '템플릿 종류 셋은 마이그 332 CHECK 와 서버 checkTemplateKind 가 정한 닫힌 목록이다',
+  'app/(crm)/crm/settings/ContractTemplatesCard.tsx#CONTRACT_TEMPLATE_KIND_KEYS':
+    '템플릿 종류 셋은 마이그 332 CHECK 와 서버 checkTemplateKind 가 정한 닫힌 목록이다',
   'app/(crm)/crm/contracts/[id]/ContractEditModal.tsx#f.options':
     '칸 정의 options 는 코드가 정한 닫힌 목록이다(부가세 포함 별도). 자라는 목록이 아니다',
   'app/(crm)/crm/contracts/[id]/ContractPaymentEditor.tsx#KINDS':

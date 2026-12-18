@@ -253,7 +253,15 @@ export const CONTRACT_VERSION_KIND: Record<string, string> = {
 }
 
 /** 템플릿 화면 말 */
+/** 템플릿 종류 (P0189 I07) — 서버(contract-template.ts)와 화면이 이 목록 하나를 쓴다 */
+export const CONTRACT_TEMPLATE_KIND_KEYS = ['SERVICE', 'PARTNERSHIP', 'NDA'] as const
+export const CONTRACT_TEMPLATE_KIND: Record<(typeof CONTRACT_TEMPLATE_KIND_KEYS)[number], string> = {
+  SERVICE: '용역', PARTNERSHIP: '제휴', NDA: '비밀유지',
+}
+
 export const CONTRACT_TEMPLATE = {
+  kind: '종류',
+  kindNone: '종류 없음',
   cardTitle: '계약서 템플릿',
   cardDesc: '계약서를 만들 때 쓰는 조항 묶음입니다. 사업 유형마다 기본 템플릿을 하나 정하면 그 유형의 딜에서 먼저 골라집니다.',
   editTitle: '템플릿 고치기',

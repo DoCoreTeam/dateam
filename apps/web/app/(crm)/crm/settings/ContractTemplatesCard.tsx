@@ -21,12 +21,16 @@ import { useCanEdit } from '@/lib/crm/ui/can-edit'
 import { useBusinessTypes } from '@/lib/crm/ui/use-business-types'
 import { selectableBusinessTypes } from '@/lib/crm/domain/business-type'
 import { ACTION, progress } from '@/lib/terms'
-import { CONTRACT_FROM_FILE, CONTRACT_TEMPLATE } from '@/lib/terms/contract-doc'
+import { CONTRACT_FROM_FILE, CONTRACT_TEMPLATE, CONTRACT_TEMPLATE_KIND, CONTRACT_TEMPLATE_KIND_KEYS } from '@/lib/terms/contract-doc'
 import styles from '@/components/ui/crm/contract/contract.module.css'
+
+/** 종류 이름 — 모르는 값이 오면 그대로 보인다 */
+const kindLabel = (k: string | null): string | null => (k ? CONTRACT_TEMPLATE_KIND[k as keyof typeof CONTRACT_TEMPLATE_KIND] ?? k : null)
 
 interface TemplateRow {
   id: string
   name: string
+  kind: string | null
   businessTypeKey: string | null
   isDefault: boolean
   draftBody: EditableClause[] | null
@@ -37,6 +41,7 @@ interface TemplateRow {
 interface Draft {
   id: string | null
   name: string
+  kind: string
   businessTypeKey: string
   isDefault: boolean
   clauses: EditableClause[]
@@ -44,7 +49,7 @@ interface Draft {
   currentVersionNo: number | null
 }
 
-const EMPTY: Draft = { id: null, name: '', businessTypeKey: '', isDefault: false, clauses: [], version: 0, currentVersionNo: null }
+const EMPTY: Draft = { id: null, name: '', kind: '', businessTypeKey: '', isDefault: false, clauses: [], version: 0, currentVersionNo: null }
 
 async function readError(res: Response, fallback: string): Promise<string> {
   try { return (await res.json())?.error?.message ?? fallback } catch { return fallback }
@@ -90,7 +95,7 @@ export default function ContractTemplatesCard() {
     setFormError(null)
     setNotice([])
     setDraft({
-      id: t.id, name: t.name, businessTypeKey: t.businessTypeKey ?? '', isDefault: t.isDefault,
+      id: t.id, name: t.name, kind: t.kind ?? '', businessTypeKey: t.businessTypeKey ?? '', isDefault: t.isDefault,
       clauses: t.draftBody ?? [], version: t.version, currentVersionNo: t.currentVersionNo,
     })
   }
@@ -98,7 +103,7 @@ export default function ContractTemplatesCard() {
   /** 저장 — 새 것이면 만들고, 있던 것이면 작성 중 본문을 고친다. 고친 뒤의 행을 돌려준다 */
   const persist = async (d: Draft): Promise<TemplateRow | null> => {
     const payload = {
-      name: d.name, businessTypeKey: d.businessTypeKey || null, isDefault: d.isDefault,
+      name: d.name, kind: d.kind || null, businessTypeKey: d.businessTypeKey || null, isDefault: d.isDefault,
       draftBody: d.clauses.map(({ id, title, html, origin }) => ({ id, title, html, origin })),
     }
     const res = await fetch(d.id ? `/api/crm/contract-templates/${d.id}` : '/api/crm/contract-templates', {
@@ -192,6 +197,7 @@ export default function ContractTemplatesCard() {
               <div className={styles.itemMain}>
                 <span className={styles.itemName}>{t.name}</span>
                 <span className={styles.itemMeta}>
+                  {kindLabel(t.kind) && <span className={styles.tag}>{kindLabel(t.kind)}</span>}
                   <span className={styles.tag}>{t.businessTypeKey ? labelOf(t.businessTypeKey) : CONTRACT_TEMPLATE.allTypes}</span>
                   {t.isDefault && <span className={`${styles.tag} ${styles.tagOk}`}>{CONTRACT_TEMPLATE.defaultBadge}</span>}
                   <span className={`${styles.tag} ${t.currentVersionNo ? '' : styles.tagWarn}`}>
@@ -241,6 +247,14 @@ export default function ContractTemplatesCard() {
                 <label className="label" htmlFor="ct-name">{CONTRACT_TEMPLATE.name}</label>
                 <input id="ct-name" className="input-field" value={draft.name} placeholder={CONTRACT_TEMPLATE.namePlaceholder}
                   onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+              </div>
+              <div className={styles.field}>
+                <label className="label" htmlFor="ct-kind">{CONTRACT_TEMPLATE.kind}</label>
+                <select id="ct-kind" className="input-field" value={draft.kind}
+                  onChange={(e) => setDraft({ ...draft, kind: e.target.value })}>
+                  <option value="">{CONTRACT_TEMPLATE.kindNone}</option>
+                  {CONTRACT_TEMPLATE_KIND_KEYS.map((k) => <option key={k} value={k}>{CONTRACT_TEMPLATE_KIND[k]}</option>)}
+                </select>
               </div>
               <div className={styles.field}>
                 <label className="label" htmlFor="ct-type">{CONTRACT_TEMPLATE.businessType}</label>

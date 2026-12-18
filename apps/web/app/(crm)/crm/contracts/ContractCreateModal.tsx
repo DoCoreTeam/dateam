@@ -13,12 +13,18 @@ import NbButton from '@/components/ui/nb/NbButton'
 import NbModal from '@/components/ui/nb/NbModal'
 import FormErrorBanner from '@/components/ui/FormErrorBanner'
 import { ACTION, progress } from '@/lib/terms'
-import { CONTRACT_CREATE_BLANK as T, CONTRACT_KIND_LABEL as K } from '@/lib/terms/contract-doc'
+import { CONTRACT_CREATE_BLANK as T, CONTRACT_KIND_LABEL as K, CONTRACT_TEMPLATE_KIND } from '@/lib/terms/contract-doc'
 import { crmSettingsHref } from '@/lib/crm/domain/settings-tab'
 import ContractPartiesField, { partiesFor, toPartyInput, type Direction, type PartyDraft } from './ContractPartiesField'
 import styles from '@/components/ui/crm/contract/contract.module.css'
 
-interface TemplateOption { id: string; name: string; isDefault: boolean; currentVersionNo: number | null }
+interface TemplateOption { id: string; name: string; kind: string | null; isDefault: boolean; currentVersionNo: number | null }
+
+/** 「[용역] 이름」 — 종류가 없으면 이름만 */
+const templateLabel = (t: TemplateOption): string => {
+  const k = t.kind ? CONTRACT_TEMPLATE_KIND[t.kind as keyof typeof CONTRACT_TEMPLATE_KIND] : undefined
+  return k ? `[${k}] ${t.name}` : t.name
+}
 
 interface Props {
   /** 회사 단위 계약을 고를 수 있나 (관리자) — 화면 표시만, 판정은 서버 */
@@ -129,7 +135,7 @@ export default function ContractCreateModal({ canCorporate, onClose }: Props) {
             <label className="label" htmlFor="cc-template">{T.template}</label>
             <select id="cc-template" className="input-field" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
               <option value="">{T.templateDefault}</option>
-              {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{templateLabel(t)}</option>)}
             </select>
           </div>
         </div>
