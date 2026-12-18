@@ -36,6 +36,17 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.115',
+    date: '2026-12-18',
+    title: '계약서 Word 와 PDF 가 같은 모양으로 나와요',
+    items: [
+      { kind: 'improve', emoji: '📄', headline: 'Word 와 PDF 가 같은 양식이에요', detail: '글꼴 여백 표 쪽 나눔이 같고, 머리말에 회사 로고와 계약번호, 바닥글에 제목과 쪽 번호가 들어가요. 서명란은 본문의 갑 을 순서를 따라요.' },
+      { kind: 'feature', emoji: '✍️', headline: '본문의 [ ] 빈칸을 계약 입력값으로 채워요', detail: '비어 있는 칸이 있으면 내보내기 전에 칸 이름을 알려 드려요. 아직 정하지 않은 값은 「협의 후 기재」로 표시할 수 있어요.' },
+      { kind: 'feature', emoji: '🗂️', headline: '회사 Word 양식을 템플릿으로 올리고 종류를 골라요', detail: '용역 제휴 비밀유지 중에서 고를 수 있고, 단추 하나로 문장 끝을 「~합니다」로 바꿀 수 있어요.' },
+      { kind: 'feature', emoji: '🏢', headline: '견적마다 공급자 주소 전화 팩스를 따로 적어요', detail: '회사 설정은 그대로 두고 이 견적에만 다른 주소나 팩스를 넣을 수 있어요.' },
+    ],
+  },
+  {
     version: '0.11.114',
     date: '2026-12-06',
     title: '켜 둔 채 잊은 회의 녹음이 끝없이 돌지 않아요',
