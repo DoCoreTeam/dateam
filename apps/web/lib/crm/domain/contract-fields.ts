@@ -85,6 +85,18 @@ export const CONTRACT_FIELDS: readonly ContractFieldDef[] = [
   { key: 'contract.scope', label: CONTRACT_FIELD_LABEL['contract.scope'], source: 'contract', kind: 'longtext', auto: false },
   // 지급 일정 — 대가 종류마다 정한 칸으로 받아 표로 인쇄한다 (P0184 I07)
   { key: 'contract.payment', label: CONTRACT_FIELD_LABEL['contract.payment'], source: 'contract', kind: 'payment', auto: false },
+  // 개발 용역과 제휴 조항의 칸 (P0190 I06) — 금액 기간 배분율 정산 주기처럼 계약마다 다른 값
+  { key: 'contract.serviceName', label: CONTRACT_FIELD_LABEL['contract.serviceName'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.manpower', label: CONTRACT_FIELD_LABEL['contract.manpower'], source: 'contract', kind: 'longtext', auto: false },
+  { key: 'contract.inspectionDays', label: CONTRACT_FIELD_LABEL['contract.inspectionDays'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.payDay', label: CONTRACT_FIELD_LABEL['contract.payDay'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.warranty', label: CONTRACT_FIELD_LABEL['contract.warranty'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.penaltyRate', label: CONTRACT_FIELD_LABEL['contract.penaltyRate'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.deliverables', label: CONTRACT_FIELD_LABEL['contract.deliverables'], source: 'contract', kind: 'longtext', auto: false },
+  { key: 'contract.roles', label: CONTRACT_FIELD_LABEL['contract.roles'], source: 'contract', kind: 'longtext', auto: false },
+  { key: 'contract.revenueShare', label: CONTRACT_FIELD_LABEL['contract.revenueShare'], source: 'contract', kind: 'longtext', auto: false },
+  { key: 'contract.settleCycle', label: CONTRACT_FIELD_LABEL['contract.settleCycle'], source: 'contract', kind: 'text', auto: false },
+  { key: 'contract.settleNotice', label: CONTRACT_FIELD_LABEL['contract.settleNotice'], source: 'contract', kind: 'text', auto: false },
   ...partyAliases(),
 ]
 
