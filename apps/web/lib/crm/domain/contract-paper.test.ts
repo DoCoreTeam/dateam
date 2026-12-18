@@ -145,7 +145,8 @@ test('종이 글꼴은 굽는 자리가 얹는 자형 이름을 쓴다 — 다�
 test('PDF 는 render-document 한 자리를 지난다', () => {
   const src = readFileSync(join(ROOT, 'lib/crm/services/contract-export.ts'), 'utf8')
   assert.match(src, /import\('..\/..\/export\/render-document\.ts'\)/)
-  assert.match(src, /renderDocument\(\{ html: contractPaperHtml\(paper\)/, 'PDF 가 종이 HTML 로 굽히지 않습니다')
+  assert.match(src, /const html = contractPaperHtml\(paper, \{/, 'PDF 가 종이 HTML 로 굽히지 않습니다')
+  assert.match(src, /renderDocument\(\{ html, format: 'pdf'/, 'PDF 가 종이 HTML 로 굽히지 않습니다')
   assert.doesNotMatch(src, /puppeteer/, '계약서가 직접 굽고 있습니다')
 })
 
@@ -157,13 +158,16 @@ function fakeDb() {
   const versions = [1, 2, 3].map((n) => ({
     versionNo: n, kind: 'EDITED', body: [{ id: 'c1', title: '제1조', html: `<p>버전 ${n} 글</p>` }],
     fieldValues: {}, quoteSnapshot: null, signatureSnapshot: n === 1 ? null : { partyA: '공급자', partyB: '고객', mark: 'sign', showCeo: false },
+    createdAt: new Date('2026-12-18T01:00:00Z'),
   }))
   return {
     crmContract: {
       findFirst: async ({ where }: { where: { id: string } }) => where.id === 'k1'
-        ? { id: 'k1', contractNo: 'CT-1', title: '계약', currentVersionNo: 3, totalMinor: null }
+        ? { id: 'k1', contractNo: 'CT-1', title: '계약', currentVersionNo: 3, totalMinor: null, status: 'DRAFT' }
         : null,
     },
+    crmContractParty: { findMany: async () => [] },
+    crmAppSetting: { findMany: async () => [] },
     crmContractVersion: {
       findFirst: async ({ where }: { where: { versionNo: number } }) => versions.find((v) => v.versionNo === where.versionNo) ?? null,
     },
