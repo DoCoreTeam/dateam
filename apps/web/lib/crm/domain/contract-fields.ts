@@ -18,7 +18,7 @@
 import type { QuoteDocument } from './quote-document.ts'
 import { formatAmount } from '../../../app/(crm)/crm/deals/amount.ts'
 import { QUOTE } from '../../terms/quote.ts'
-import { CONTRACT_FIELD_LABEL, CONTRACT_PAYMENT, EMPTY_FIELD } from '../../terms/contract-doc.ts'
+import { CONTRACT_FIELD_LABEL, CONTRACT_LAYOUT, CONTRACT_PAYMENT, EMPTY_FIELD } from '../../terms/contract-doc.ts'
 import { parsePaymentValue, renderPaymentSchedule } from './contract-payment.ts'
 
 export type ContractFieldSource = 'supplier' | 'customer' | 'quote' | 'contract' | 'party'
@@ -39,6 +39,8 @@ export interface ContractFieldDef {
    * 사람이 「고객.대표자」를 고치면 「갑.대표자」도 같이 바뀐다
    */
   aliasOf?: string
+  /** 고를 값이 정해진 칸 — 고치기 화면이 고르기 칸으로 그린다 */
+  options?: readonly string[]
 }
 
 export const CONTRACT_FIELDS: readonly ContractFieldDef[] = [
@@ -75,6 +77,9 @@ export const CONTRACT_FIELDS: readonly ContractFieldDef[] = [
   { key: 'contract.date', label: CONTRACT_FIELD_LABEL['contract.date'], source: 'contract', kind: 'date', auto: false },
   { key: 'contract.start', label: CONTRACT_FIELD_LABEL['contract.start'], source: 'contract', kind: 'date', auto: false },
   { key: 'contract.end', label: CONTRACT_FIELD_LABEL['contract.end'], source: 'contract', kind: 'date', auto: false },
+  // 계약금액 — 비어 있으면 견적 합계, 부가세는 견적 합계면 포함이다 (P0189 I05)
+  { key: 'contract.amount', label: CONTRACT_FIELD_LABEL['contract.amount'], source: 'contract', kind: 'money', auto: false },
+  { key: 'contract.vat', label: CONTRACT_FIELD_LABEL['contract.vat'], source: 'contract', kind: 'text', auto: false, options: [CONTRACT_LAYOUT.vatIncluded, CONTRACT_LAYOUT.vatExcluded] },
   // 계약마다 내용이 다른 조항 자리 — 템플릿은 칸만 두고 계약서 고치기에서 여러 줄로 채운다
   { key: 'contract.scope', label: CONTRACT_FIELD_LABEL['contract.scope'], source: 'contract', kind: 'longtext', auto: false },
   // 지급 일정 — 대가 종류마다 정한 칸으로 받아 표로 인쇄한다 (P0184 I07)
@@ -205,12 +210,25 @@ export function mergeFieldValues(auto: Record<string, string>, manual: Record<st
       out[f.key] = { value: m.trim(), source: 'manual' }
       continue
     }
-    const fallback = f.key === 'contract.start' ? auto['quote.start']
-      : f.key === 'contract.end' ? auto['quote.end'] : undefined
-    out[f.key] = { value: auto[f.key] ?? fallback ?? '', source: 'auto' }
+    out[f.key] = { value: auto[f.key] ?? fallbackOf(f.key, auto) ?? '', source: 'auto' }
   }
   return out
 }
+
+/** 계약 칸이 비었을 때 견적에서 오는 값 — 기간, 금액, 부가세 */
+function fallbackOf(key: string, auto: Record<string, string>): string | undefined {
+  if (key === 'contract.start') return auto['quote.start']
+  if (key === 'contract.end') return auto['quote.end']
+  if (key === 'contract.amount') return auto['quote.total']
+  if (key === 'contract.vat') return auto['quote.total'] ? CONTRACT_LAYOUT.vatIncluded : undefined
+  return undefined
+}
+
+/** 내보내기 전에 채워야 하는 칸 — 상대 회신을 기다리면 「협의 후 기재」 를 넣는다 (I05) */
+export const PENDABLE_FIELDS: ReadonlySet<string> = new Set([
+  ...['supplier', 'customer'].flatMap((s) => ['name', 'bizNo', 'address', 'ceo'].map((k) => `${s}.${k}`)),
+  'contract.amount', 'contract.start', 'contract.end', 'contract.date',
+])
 
 /** 블록 칸 — 품목표와 거래 조건. 값은 견적 문서에서 그때 만든다 */
 export function renderBlock(key: string, doc: QuoteDocument): string {

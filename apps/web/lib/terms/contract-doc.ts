@@ -79,6 +79,8 @@ export const CONTRACT_FIELD_LABEL: Record<string, string> = {
   'contract.date': '계약.계약일',
   'contract.start': '계약.시작일',
   'contract.end': '계약.끝일',
+  'contract.amount': '계약.계약금액',
+  'contract.vat': '계약.부가세',
   'contract.scope': '계약.수행범위',
   'contract.payment': '계약.지급일정',
   'partyA.name': '갑.상호',

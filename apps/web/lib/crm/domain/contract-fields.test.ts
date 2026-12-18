@@ -4,13 +4,13 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   CONTRACT_FIELDS, VALUE_FIELDS, scanTokens, fillHtml, autoValuesFrom, mergeFieldValues, changedAutoFields,
-  fieldToken, UnknownFieldError, EMPTY_FIELD,
+  fieldToken, UnknownFieldError, EMPTY_FIELD, PENDABLE_FIELDS,
 } from './contract-fields.ts'
 import { autoValuesFromParties, checkParties } from '../services/contract-party.ts'
 import { checkManualFields } from '../services/contract.ts'
 import { CrmError } from './errors.ts'
 import type { QuoteDocument } from './quote-document.ts'
-import { CONTRACT_FIELD_LABEL } from '../../terms/contract-doc.ts'
+import { CONTRACT_FIELD_LABEL, CONTRACT_LAYOUT } from '../../terms/contract-doc.ts'
 
 const label = (key: string): string => CONTRACT_FIELD_LABEL[key]
 
@@ -265,4 +265,34 @@ test('★ 별칭 칸은 값을 따로 안 들고, 사람이 직접 넣을 수 �
 test('★ 모르는 칸 거절이 갑 을에도 걸린다', () => {
   assert.deepEqual(scanTokens('{{갑.상호}} {{을.상효}}'), { known: ['partyA.name'], unknown: ['을.상효'] })
   assert.throws(() => fillHtml('<p>{{갑.상효}}</p>', {}, null), UnknownFieldError)
+})
+
+
+// ------------------------------------------------------------
+// 계약금액 부가세 협의 후 기재 (P0189 I05)
+// ------------------------------------------------------------
+
+test('계약금액이 비면 견적 합계, 부가세는 포함으로 채운다', () => {
+  const m = mergeFieldValues({ 'quote.total': '₩19,800,000' }, {})
+  assert.deepEqual(m['contract.amount'], { value: '₩19,800,000', source: 'auto' })
+  assert.deepEqual(m['contract.vat'], { value: CONTRACT_LAYOUT.vatIncluded, source: 'auto' })
+  const own = mergeFieldValues({ 'quote.total': '₩19,800,000' }, { 'contract.amount': '100000000', 'contract.vat': CONTRACT_LAYOUT.vatExcluded })
+  assert.equal(own['contract.amount'].value, '100000000')
+  assert.equal(own['contract.vat'].value, CONTRACT_LAYOUT.vatExcluded)
+  assert.equal(mergeFieldValues({}, {})['contract.vat'].value, '', '견적이 없으면 부가세를 지어내지 않는다')
+})
+
+test('부가세 칸은 포함 별도만 받고, 필수 칸은 협의 후 기재를 받는다', () => {
+  assert.equal(checkManualFields({ 'contract.vat': CONTRACT_LAYOUT.vatExcluded })['contract.vat'], CONTRACT_LAYOUT.vatExcluded)
+  assert.throws(() => checkManualFields({ 'contract.vat': '면세' }), (e) => e instanceof CrmError && e.code === 'VALIDATION_FAILED')
+  assert.equal(checkManualFields({ 'contract.amount': CONTRACT_LAYOUT.pending })['contract.amount'], CONTRACT_LAYOUT.pending)
+  for (const k of ['customer.bizNo', 'supplier.address', 'contract.amount', 'contract.start', 'contract.end', 'contract.date']) assert.ok(PENDABLE_FIELDS.has(k), k)
+  assert.equal(PENDABLE_FIELDS.has('contract.scope'), false)
+})
+
+test('고치기 화면은 필수 칸에 협의 후 기재 단추와 고를 값 칸을 그린다', () => {
+  const src = readFileSync(join(import.meta.dirname, '../../../app/(crm)/crm/contracts/[id]/ContractEditModal.tsx'), 'utf8')
+  assert.match(src, /PENDABLE_FIELDS\.has\(f\.key\)/)
+  assert.match(src, /\[f\.key\]: CONTRACT_LAYOUT\.pending/)
+  assert.match(src, /f\.options \? \(/)
 })

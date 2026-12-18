@@ -9,10 +9,10 @@ import { useMemo, useState } from 'react'
 import NbModal from '@/components/ui/nb/NbModal'
 import NbButton from '@/components/ui/nb/NbButton'
 import ClauseEditor, { type EditableClause } from '@/components/ui/crm/contract/ClauseEditor'
-import { VALUE_FIELDS } from '@/lib/crm/domain/contract-fields'
+import { PENDABLE_FIELDS, VALUE_FIELDS } from '@/lib/crm/domain/contract-fields'
 import { withSubmitGuard } from '@/lib/forms/submit-guard'
 import { failedTo, progress, ACTION } from '@/lib/terms'
-import { CONTRACT_DOC, CONTRACT_MSG, CONTRACT_SCREEN } from '@/lib/terms/contract-doc'
+import { CONTRACT_DOC, CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_SCREEN } from '@/lib/terms/contract-doc'
 import { contractApi, type ContractJson, type ContractVersionJson, type Outcome, type SaveResult } from './contract-api'
 import styles from './contract-modal.module.css'
 
@@ -101,6 +101,14 @@ export default function ContractEditModal({ contract, current, onClose, onSaved,
                     <span className={isManual ? `${styles.src} ${styles.srcManual}` : styles.src}>
                       {isManual ? CONTRACT_SCREEN.fieldManual : CONTRACT_SCREEN.fieldAuto}
                     </span>
+                    {PENDABLE_FIELDS.has(f.key) && manual[f.key] !== CONTRACT_LAYOUT.pending && (
+                      <button
+                        type="button" className={styles.pendBtn} disabled={saving}
+                        onClick={() => setManual((m) => ({ ...m, [f.key]: CONTRACT_LAYOUT.pending }))}
+                      >
+                        {CONTRACT_LAYOUT.pending}
+                      </button>
+                    )}
                   </div>
                   {f.kind === 'block' || f.kind === 'longtext' ? (
                     <textarea
@@ -108,6 +116,14 @@ export default function ContractEditModal({ contract, current, onClose, onSaved,
                       placeholder={auto?.source === 'auto' ? auto.value : ''}
                       onChange={(e) => setManual((m) => ({ ...m, [f.key]: e.target.value }))}
                     />
+                  ) : f.options ? (
+                    <select
+                      id={id} className="input-field" value={manual[f.key] ?? ''}
+                      onChange={(e) => setManual((m) => ({ ...m, [f.key]: e.target.value }))}
+                    >
+                      <option value="">{auto?.source === 'auto' && auto.value ? auto.value : CONTRACT_SCREEN.fieldAuto}</option>
+                      {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                    </select>
                   ) : (
                     <input
                       id={id} className="input-field" value={manual[f.key] ?? ''}

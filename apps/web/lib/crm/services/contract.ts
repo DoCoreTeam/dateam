@@ -120,6 +120,8 @@ export function checkManualFields(input: unknown): Record<string, string> {
     if (!def || def.kind === 'block' || def.aliasOf !== undefined || key === 'contract.no') throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
     const value = typeof raw === 'string' ? raw.trim() : ''
     if (value.length > (def.kind === 'longtext' || def.kind === 'payment' ? MAX_LONG_FIELD_VALUE : MAX_FIELD_VALUE)) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.fieldTooLong(def.label), { field: key })
+    // 고를 값이 정해진 칸(부가세)은 그 값만 받는다 — CLI 가 지어낸 값이 종이에 찍히지 않게
+    if (def.options && value !== '' && !def.options.includes(value)) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
     out[key] = def.kind === 'payment' && value !== '' ? checkedPayment(key, value) : value
   }
   return out
