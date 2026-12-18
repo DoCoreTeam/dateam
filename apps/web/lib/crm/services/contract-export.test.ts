@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { assertExportable, exportContract, fillPartyValues, loadContractPaper } from './contract-export.ts'
+import { annexNames, assertExportable, exportContract, fillPartyValues, loadContractPaper } from './contract-export.ts'
 import { CrmError } from '../domain/errors.ts'
 import { CONTRACT_LAYOUT } from '../../terms/contract-doc.ts'
 import type { FieldValues } from '../domain/contract-fields.ts'
@@ -59,7 +59,13 @@ test('빈칸이 있으면 파일 내보내기를 막고 빠진 칸을 말한다'
 function fakeDb(status: string, values: Record<string, string>) {
   return {
     crmContract: {
-      findFirst: async () => ({ id: 'k1', contractNo: 'CT-1', title: '용역 계약서', currentVersionNo: 1, totalMinor: null, status }),
+      findFirst: async () => ({ id: 'k1', contractNo: 'CT-1', title: '용역 계약서', currentVersionNo: 1, totalMinor: null, status, quoteId: 'q1' }),
+    },
+    crmAttachment: {
+      findMany: async () => [
+        { id: 'a2', fileName: '서명본.pdf', kind: 'CONTRACT', createdAt: new Date('2026-12-03') },
+        { id: 'a1', fileName: '과업지시서.docx', kind: 'OTHER', createdAt: new Date('2026-12-01') },
+      ],
     },
     crmContractVersion: {
       findFirst: async () => ({
@@ -92,6 +98,7 @@ test('재료: 로고 원본, 회사 정보, 작성 중이면 그 버전을 만�
   assert.equal(p.fieldValues['supplier.bizNo'].value, '415')
   assert.equal(p.fieldValues['supplier.address'].value, '부산')
   assert.equal(p.fieldValues['customer.bizNo'].value, '9')
+  assert.deepEqual(p.annexes, ['과업지시서', '견적서'])
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const done = await loadContractPaper(fakeDb('CONCLUDED', {}) as any, 'k1', null)
   assert.equal(done.draftDate, null)
@@ -111,4 +118,14 @@ test('빈칸이 없으면 docx 가 나온다', async () => {
   const f = await exportContract(db, 'k1', { format: 'docx', versionNo: null })
   assert.ok(f.body instanceof Uint8Array && f.body.length > 1000)
   assert.match(f.fileName, /\.docx$/)
+})
+
+test('별첨은 올린 차례이고 서명본은 빼고 연결된 견적은 끝에 견적서다', () => {
+  const at = (d: string) => new Date(d)
+  assert.deepEqual(annexNames([
+    { fileName: '보안서약서.pdf', kind: 'OTHER', createdAt: at('2026-12-05') },
+    { fileName: '과업지시서.hwpx', kind: 'OTHER', createdAt: at('2026-12-01') },
+    { fileName: '서명본.pdf', kind: 'CONTRACT', createdAt: at('2026-12-02') },
+  ], true), ['과업지시서', '보안서약서', '견적서'])
+  assert.deepEqual(annexNames([], false), [])
 })

@@ -26,6 +26,7 @@ import { missingFields } from '../domain/contract-layout.ts'
 import type { FieldValues } from '../domain/contract-fields.ts'
 import { findContract, getContractVersion, renderClauses } from './contract.ts'
 import { listParties } from './contract-party.ts'
+import { listAttachments } from './attachment.ts'
 import { readQuoteImages, readQuoteSupplier } from './setting.ts'
 import { CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_PAPER } from '../../terms/contract-doc.ts'
 import { kstDateKey } from '../../datetime/kst.ts'
@@ -101,12 +102,31 @@ const snapshotOf = (raw: unknown): Partial<Record<PartyKey, string>> => {
   return Object.fromEntries(PARTY_KEYS.map((k) => [k, typeof o[k] === 'string' ? (o[k] as string) : ''])) as Partial<Record<PartyKey, string>>
 }
 
+export interface AnnexFile {
+  fileName: string
+  kind: string
+  createdAt: Date
+}
+
+/**
+ * 별첨 이름 — 계약에 올린 파일을 올린 차례대로, 견적으로 만든 계약이면 끝에 견적서.
+ * 서명본(종류 계약서)은 별첨이 아니라 이 종이 자체라 안 센다.
+ */
+export function annexNames(files: readonly AnnexFile[], hasQuote: boolean): string[] {
+  const names = [...files]
+    .filter((f) => f.kind !== 'CONTRACT')
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .map((f) => f.fileName.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim())
+    .filter((n) => n !== '')
+  return hasQuote ? [...names, CONTRACT_LAYOUT.annexQuote] : names
+}
+
 /** 굽는 재료 — 화면 미리보기와 파일이 이 하나를 쓴다 */
 export async function loadContractPaper(db: CrmDb, contractId: string, versionNo: number | null): Promise<ContractPaperInput> {
   const contract = await findContract(db, contractId)
   const v = await getContractVersion(db, contractId, versionNo ?? contract.currentVersionNo)
-  const [parties, supplier, images] = await Promise.all([
-    listParties(db, contractId), readQuoteSupplier(db), readQuoteImages(db),
+  const [parties, supplier, images, files] = await Promise.all([
+    listParties(db, contractId), readQuoteSupplier(db), readQuoteImages(db), listAttachments(db, 'CONTRACT', contractId),
   ])
   const fieldValues = fillPartyValues(
     v.fieldValues,
@@ -124,7 +144,7 @@ export async function loadContractPaper(db: CrmDb, contractId: string, versionNo
       : null,
     logo: images.logo,
     draftDate: contract.status === 'DRAFT' ? kstDateKey(v.createdAt.toISOString()) : null,
-    annexes: [],
+    annexes: annexNames(files, contract.quoteId !== null),
   }
 }
 

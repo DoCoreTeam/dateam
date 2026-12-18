@@ -168,6 +168,7 @@ function fakeDb() {
     },
     crmContractParty: { findMany: async () => [] },
     crmAppSetting: { findMany: async () => [] },
+    crmAttachment: { findMany: async () => [] },
     crmContractVersion: {
       findFirst: async ({ where }: { where: { versionNo: number } }) => versions.find((v) => v.versionNo === where.versionNo) ?? null,
     },

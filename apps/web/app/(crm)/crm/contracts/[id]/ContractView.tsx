@@ -20,6 +20,8 @@ import EmptyState from '@/components/ui/EmptyState'
 import PageHeader from '@/components/ui/PageHeader'
 import DocHeader from '@/components/ui/crm/doc/DocHeader'
 import DocHistoryPanel from '@/components/ui/crm/doc/DocHistoryPanel'
+import AttachmentPanel from '@/components/ui/crm/AttachmentPanel'
+import { RecordPanel } from '@/components/ui/crm/RecordLayout'
 import { useAskDialog } from '@/components/ui/useAskDialog'
 import { backTarget } from '@/lib/crm/nav/back-link'
 import { kstDateKey } from '@/lib/datetime/kst'
@@ -28,7 +30,7 @@ import { canAmend, canSend, canTransition, canWriteVersion, type ContractStatus 
 import { ACTION, ENTITY, failedTo, progress } from '@/lib/terms'
 import {
   CONTRACT_ASSEMBLY, CONTRACT_DEVIATION_PANEL, CONTRACT_META, CONTRACT_PAYMENT_EDITOR,
-  CONTRACT_DELETE, CONTRACT_DOC, CONTRACT_FIELD_LABEL, CONTRACT_MSG, CONTRACT_REFILL, CONTRACT_SCREEN, CONTRACT_STATUS_LABEL, DOC_HEADER,
+  CONTRACT_DELETE, CONTRACT_DOC, CONTRACT_FIELD_LABEL, CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_REFILL, CONTRACT_SCREEN, CONTRACT_STATUS_LABEL, DOC_HEADER,
 } from '@/lib/terms/contract-doc'
 import { contractApi, type ContractDetail, type DeviationStateJson, type Outcome } from './contract-api'
 import ContractPaperFrame, { screenPaperHtml } from './ContractPaperFrame'
@@ -380,6 +382,10 @@ export default function ContractView({ contractId, abilities }: { contractId: st
             canPreview={abilities.exportFiles}
             onPreview={setPreview}
           />
+          {/* 별첨 — 여기 올린 파일이 내보낸 종이 끝 별첨 목록이 된다, 서명본은 안 센다 (P0189 I06) */}
+          <RecordPanel title={CONTRACT_LAYOUT.annexHead}>
+            <AttachmentPanel target="CONTRACT" targetId={contract.id} reloadKey={seq} />
+          </RecordPanel>
           <DocHistoryPanel targetType="contract" targetId={contract.id} reloadKey={seq} />
         </aside>
       </div>

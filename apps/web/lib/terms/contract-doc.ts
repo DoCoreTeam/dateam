@@ -231,6 +231,7 @@ export const CONTRACT_LAYOUT = {
   closing: (a: string, aJosa: string, b: string, bJosa: string): string =>
     `이 계약을 증명하기 위하여 계약서 2부를 작성하여 ${a}${aJosa} ${b}${bJosa} 기명 날인한 뒤 각각 1부씩 보관합니다.`,
   annexHead: '별첨',
+  annexQuote: '견적서',
   annexLine: (n: number, name: string): string => `별첨 ${n}. ${name}`,
   draft: (date: string): string => `초안 ${date}`,
   seal: '직인',
