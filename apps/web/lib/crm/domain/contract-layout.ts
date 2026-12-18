@@ -35,6 +35,15 @@ export const PAGE = {
   smallPt: 8.5,
   /** 머리말 로고 높이 */
   logoHeightMm: 9,
+  /** 머리말 아래 본문과의 틈 */
+  headerGapMm: 4,
+  /** 당사자 표 칸 너비 (구분 상호 사업자등록번호 주소 대표자), 주소는 남는 폭 */
+  partyColsMm: [12, 36, 30, 66, 22],
+  /** 요약 표 머리 칸 너비 */
+  summaryHeadMm: 28,
+  /** 직인 간인 자리 한 변 */
+  sealMm: 16,
+  ganinMm: 14,
 } as const
 
 export type PartySide = 'customer' | 'supplier'
@@ -231,7 +240,7 @@ export function buildContractLayout(input: ContractLayoutInput): ContractLayout 
   const sig = input.signature ?? DEFAULT_SIGNATURE
   const signers = orderedSigners(input)
   const [a, b] = signers
-  const logo = input.logo && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(input.logo) ? input.logo : null
+  const logo = input.logo && /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/i.test(input.logo) ? input.logo : null
   const annexes = (input.annexes ?? []).map((n, i) => CONTRACT_LAYOUT.annexLine(i + 1, n))
   const dateRaw = val(fv, 'contract.date')
   return {

@@ -53,6 +53,7 @@
     "docx": "^9.7.1",
     "driver.js": "^1.4.0",
     "exceljs": "^4.4.0",
+    "fonteditor-core": "2.6.3",
     "googleapis": "^172.0.0",
     "jspdf": "^4.2.1",
     "katex": "^0.17.0",

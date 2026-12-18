@@ -52,6 +52,8 @@ export interface RenderOptions {
   width?: number
   /** pdf 여백. 창구마다 다르게 잡아 온 값이라 넘겨받는다. */
   pdfMargin?: string
+  /** pdf 쪽 크기와 여백을 문서의 @page 가 정한다 (머리말 바닥글을 쪽 여백 상자로 그리는 문서, 계약서) */
+  cssPage?: boolean
   /** png 일 때 clip 자리를 A4 쪽으로 잘라 이 쪽(1부터)만 찍는다. 범위 밖이면 던진다 */
   page?: number
 }
@@ -166,6 +168,7 @@ export async function renderDocument(opts: RenderOptions): Promise<Uint8Array> {
       }
       return el ? await el.screenshot({ type: 'png' }) : await page.screenshot({ fullPage: true, type: 'png' })
     }
+    if (opts.cssPage) return await page.pdf({ printBackground: true, preferCSSPageSize: true })
     const m = opts.pdfMargin ?? '24px'
     return await page.pdf({ format: 'A4', printBackground: true, margin: { top: m, bottom: m, left: m, right: m } })
   } finally {

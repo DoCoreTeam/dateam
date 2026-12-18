@@ -14,8 +14,9 @@ import { Packer } from 'docx'
 
 import {
   buildContractDocx, clauseBlocks, contractFileName, contractPaperHtml, contractPaperInnerHtml,
-  CONTRACT_PAPER_CSS, type ContractPaperInput,
+  CONTRACT_PAPER_CSS, cssString, type ContractPaperInput,
 } from './contract-paper.ts'
+import { PAGE } from './contract-layout.ts'
 import { stripTags } from './contract-body.ts'
 import { EXPORT_FONT_FAMILY } from '../../export/font-subset.ts'
 import { loadContractPaper, parseExportFormat, parseVersionNo } from '../services/contract-export.ts'
@@ -201,4 +202,47 @@ test('내보내기 창구는 멤버 확인 뒤에 내보내기 권한을 따로 
   assert.match(src, /withCrmApi\('MEMBER'/)
   assert.ok(src.indexOf('canExport(') > src.indexOf("withCrmApi('MEMBER'"), '권한 확인이 창구 안에 없습니다')
   assert.ok(src.indexOf('canExport(') < src.indexOf('exportContract('), '권한 확인 전에 굽고 있습니다')
+})
+
+
+// ---- P0189 I02 — 쪽 여백 상자와 같은 규격 ----
+
+test('PDF 는 모델의 쪽 규격으로 머리말 바닥글 간인을 쪽마다 그린다', () => {
+  const html = contractPaperHtml(paper({ contractNo: 'CT-9', title: '용역 계약서', logo: 'data:image/png;base64,iVBORw0KGgo=', draftDate: '2026-12-18' }))
+  assert.match(html, new RegExp(`size: ${PAGE.widthMm}mm ${PAGE.heightMm}mm`))
+  assert.match(html, new RegExp(`margin: ${PAGE.marginTopMm}mm ${PAGE.marginRightMm}mm ${PAGE.marginBottomMm}mm ${PAGE.marginLeftMm}mm`))
+  assert.match(html, /@top-left \{ content: ""; background: url\("data:image\/png;base64,iVBORw0KGgo="\)/)
+  assert.match(html, /@top-right \{ content: "초안 2026-12-18   CT-9"/)
+  assert.match(html, /@bottom-left \{ content: "용역 계약서"/)
+  assert.match(html, /@bottom-right \{ content: "쪽 " counter\(page\) " \/ " counter\(pages\)/)
+  assert.match(html, /@right-middle \{ content: "간인"/)
+  const page = html.slice(html.indexOf('@page'), html.indexOf('@media print'))
+  assert.equal(page.includes('·'), false, '머리말 바닥글에 가운뎃점이 있습니다')
+})
+
+test('체결 뒤에는 초안 표시가 없고 로고가 그림이 아니면 안 싣는다', () => {
+  const html = contractPaperHtml(paper({ logo: 'https://evil.example/x.png', draftDate: null }))
+  assert.equal(html.includes('초안'), false)
+  assert.equal(html.includes('evil.example'), false)
+})
+
+test('쪽 여백 상자 글은 CSS 문자열 밖으로 못 나간다', () => {
+  assert.equal(cssString('a"b\\c'), '"a\\"b\\\\c"')
+  const html = contractPaperHtml(paper({ title: '</style><script>alert(1)</script>"' }))
+  const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>') + 8)
+  assert.equal(style.includes('<script'), false)
+  assert.equal((html.match(/<\/style>/g) ?? []).length, 1)
+})
+
+test('글꼴을 주면 그 TTF 를 품고 그 이름을 앞에 쓴다', () => {
+  const html = contractPaperHtml(paper(), { family: 'Pretendard', regular: 'AAAA', bold: 'BBBB' })
+  assert.match(html, /font-family: 'Pretendard'; font-weight: 400; src: url\(data:font\/ttf;base64,AAAA\)/)
+  assert.match(html, /font-weight: 700; src: url\(data:font\/ttf;base64,BBBB\)/)
+  assert.match(html, /\.contract-paper \{ font-family: 'Pretendard', /)
+})
+
+test('계약서 내보내기 경로는 배포본에 크로미움과 계약서 글꼴을 싣는다', () => {
+  const cfg = readFileSync(join(ROOT, 'next.config.js'), 'utf8')
+  assert.match(cfg, /'\/api\/crm\/contracts\/\[id\]\/export': \[\.\.\.SERVERLESS_CHROMIUM, \.\.\.KOREAN_FONT, \.\.\.CONTRACT_FONT\]/)
+  assert.match(cfg, /\.\/public\/fonts\/contract\/\*\.ttf/)
 })
