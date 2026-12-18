@@ -54,6 +54,7 @@ export const CONTRACT_FIELD_LABEL: Record<string, string> = {
   'supplier.bizNo': '공급자.사업자번호',
   'supplier.address': '공급자.주소',
   'supplier.phone': '공급자.전화번호',
+  'supplier.contact': '공급자.담당자',
   'customer.name': '고객.상호',
   'customer.contact': '고객.담당자',
   'customer.ceo': '고객.대표자',

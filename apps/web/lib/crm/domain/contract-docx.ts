@@ -197,13 +197,13 @@ export function imageSize(buf: Buffer): { width: number; height: number } | null
 
 const MM_TO_PX = 96 / 25.4
 
-function logoRun(dataUrl: string): ImageRun | null {
+function logoRun(dataUrl: string, heightMm: number = PAGE.logoHeightMm): ImageRun | null {
   const m = /^data:image\/(png|jpe?g);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl)
   if (!m) return null
   const data = Buffer.from(m[2], 'base64')
   const size = imageSize(data)
   if (!size || size.height === 0) return null
-  const h = PAGE.logoHeightMm * MM_TO_PX
+  const h = heightMm * MM_TO_PX
   return new ImageRun({
     type: m[1].toLowerCase() === 'png' ? 'png' : 'jpg',
     data,
@@ -278,7 +278,10 @@ function sectionChildren(l: ContractLayout, bf: string): (Paragraph | Table)[] {
   return out
 }
 
-function sealBox(l: ContractLayout): Table {
+function sealBox(l: ContractLayout, seal: string | null): Table {
+  // 직인이 있으면 상자 안에 찍는다, 없으면 「직인」 자리 글
+  const img = seal ? logoRun(seal, PAGE.sealMm - 2) : null
+  const inner: ParagraphChild[] = img ? [img] : [new TextRun({ text: l.sealLabel, size: half(PAGE.smallPt), color: '999999' })]
   return new Table({
     width: { size: tw(PAGE.sealMm), type: WidthType.DXA },
     columnWidths: [tw(PAGE.sealMm)],
@@ -287,7 +290,7 @@ function sealBox(l: ContractLayout): Table {
       children: [new TableCell({
         borders: ALL(DASH), verticalAlign: VerticalAlignTable.CENTER,
         width: { size: tw(PAGE.sealMm), type: WidthType.DXA },
-        children: [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 }, children: [new TextRun({ text: l.sealLabel, size: half(PAGE.smallPt), color: '999999' })] })],
+        children: [new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 0 }, children: inner })],
       })],
     })],
   })
@@ -310,7 +313,7 @@ function signerTable(l: ContractLayout, bf: string): Table {
     }),
     new TableCell({
       borders: noBorder, verticalAlign: VerticalAlignTable.CENTER, width: { size: tw(sealCol), type: WidthType.DXA },
-      children: [sealBox(l), new Paragraph({ spacing: { after: 0 }, children: [] })],
+      children: [sealBox(l, s.seal), new Paragraph({ spacing: { after: 0 }, children: [] })],
     }),
   ])
   return new Table({

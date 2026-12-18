@@ -94,6 +94,15 @@ export function fillPartyValues(fv: FieldValues, parties: readonly ExportParty[]
   return out
 }
 
+/** 우리가 선 칸 — fillPartyValues 와 같은 약속, 우리 당사자가 없으면 null */
+export function selfSideOf(parties: readonly ExportParty[]): Side | null {
+  const self = parties.find((p) => p.isSelf)
+  if (!self) return null
+  const supplying = parties.some((p) => p.role === 'SUPPLIER' || p.role === 'CUSTOMER')
+  if (!supplying) return 'customer'
+  return self.role === 'SUPPLIER' ? 'supplier' : self.role === 'CUSTOMER' ? 'customer' : null
+}
+
 const pickFilled = (o: Partial<Record<PartyKey, string>>): Partial<Record<PartyKey, string>> =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'string' && v.trim() !== '')) as Partial<Record<PartyKey, string>>
 
@@ -128,9 +137,10 @@ export async function loadContractPaper(db: CrmDb, contractId: string, versionNo
   const [parties, supplier, images, files] = await Promise.all([
     listParties(db, contractId), readQuoteSupplier(db), readQuoteImages(db), listAttachments(db, 'CONTRACT', contractId),
   ])
+  const exportParties = parties.map((p) => ({ role: p.role, isSelf: p.isSelf, snapshot: snapshotOf(p.snapshot) }))
   const fieldValues = fillPartyValues(
     v.fieldValues,
-    parties.map((p) => ({ role: p.role, isSelf: p.isSelf, snapshot: snapshotOf(p.snapshot) })),
+    exportParties,
     { name: supplier.name, bizNo: supplier.bizNo, address: supplier.address, ceo: supplier.ceo },
   )
   return {
@@ -143,6 +153,8 @@ export async function loadContractPaper(db: CrmDb, contractId: string, versionNo
       ? { partyA: v.signatureSnapshot.partyA, partyB: v.signatureSnapshot.partyB, mark: v.signatureSnapshot.mark, showCeo: v.signatureSnapshot.showCeo }
       : null,
     logo: images.logo,
+    seal: images.seal,
+    selfSide: selfSideOf(exportParties),
     draftDate: contract.status === 'DRAFT' ? kstDateKey(v.createdAt.toISOString()) : null,
     annexes: annexNames(files, contract.quoteId !== null),
   }

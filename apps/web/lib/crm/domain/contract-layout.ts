@@ -68,6 +68,10 @@ export interface ContractLayoutInput {
   draftDate?: string | null
   /** 별첨 이름, 차례대로 */
   annexes?: readonly string[]
+  /** 우리 회사 직인 원본 (data:image/...), 회사 설정 quote.supplier.seal. 없으면 빈 칸 상자 */
+  seal?: string
+  /** 우리가 선 칸, 직인이 그 칸 서명란에 찍힌다 */
+  selfSide?: PartySide | null
 }
 
 export interface LayoutSigner {
@@ -77,6 +81,8 @@ export interface LayoutSigner {
   bizNo: string
   address: string
   ceo: string
+  /** 이 칸에 찍을 직인 (우리 칸이고 설정에 직인이 있을 때만) */
+  seal: string | null
 }
 
 export interface LayoutSection {
@@ -147,13 +153,18 @@ export function firstParty(clauses: readonly Clause[], fv: FieldValues): PartySi
   return 'customer'
 }
 
-function signerOf(side: PartySide, label: string, fv: FieldValues, showCeo: boolean): LayoutSigner {
+const SEAL_IMAGE = /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/i
+
+function signerOf(side: PartySide, label: string, input: ContractLayoutInput, showCeo: boolean): LayoutSigner {
+  const fv = input.fieldValues
+  const seal = input.selfSide === side && input.seal && SEAL_IMAGE.test(input.seal) ? input.seal : null
   return {
     label, side,
     name: val(fv, `${side}.name`),
     bizNo: val(fv, `${side}.bizNo`),
     address: val(fv, `${side}.address`),
     ceo: showCeo ? val(fv, `${side}.ceo`) : '',
+    seal,
   }
 }
 
@@ -163,8 +174,8 @@ export function orderedSigners(input: ContractLayoutInput): LayoutSigner[] {
   const first = firstParty(input.clauses, input.fieldValues)
   const second: PartySide = first === 'customer' ? 'supplier' : 'customer'
   return [
-    signerOf(first, sig.partyA, input.fieldValues, sig.showCeo),
-    signerOf(second, sig.partyB, input.fieldValues, sig.showCeo),
+    signerOf(first, sig.partyA, input, sig.showCeo),
+    signerOf(second, sig.partyB, input, sig.showCeo),
   ]
 }
 

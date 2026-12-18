@@ -52,7 +52,8 @@ function fakeDb(over: Row = {}) {
       deleteMany: async () => { const n = store.parties.length; store.parties = []; return { count: n } },
       createMany: async ({ data }: { data: Row[] }) => { store.parties.push(...data); return { count: data.length } },
     },
-    crmCompany: { count: async () => 0 },
+    crmCompany: { count: async () => 0, findMany: async () => [] },
+    crmAppSetting: { findMany: async () => [], findFirst: async () => null },
     crmAuditLog: { create: async ({ data }: { data: Row }) => { store.audits.push(data); return data } },
   }
   return db

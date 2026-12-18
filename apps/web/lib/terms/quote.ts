@@ -1255,6 +1255,9 @@ export const SUPPLIER_LABEL: Record<SupplierField, string> = {
  *      — 안 읽는 입력창을 막는 가드인데, 읽고 있는데도 «안 읽는다»고 잡는다.
  * 조립이 짧아 보여도 그 대가로 가드가 눈을 감는다.
  */
+/** 계약서 우리 당사자 칸의 담당자 설정 키 — 견적서에는 안 찍혀 SupplierField 밖에 둔다 (P0190 I02) */
+export const CONTRACT_CONTACT_SETTING_KEY = 'quote.supplier.contact'
+
 export const SUPPLIER_SETTING_KEY: Record<SupplierField, string> = {
   name: 'quote.supplier.name',
   bizNo: 'quote.supplier.bizNo',

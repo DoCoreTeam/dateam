@@ -27,6 +27,7 @@ import { CrmError } from '../domain/errors.ts'
 import {
   SUPPLIER_SETTING_KEY, SUPPLIER_IMAGE_KEY, QUOTE_SETTING_KEY, QUOTE_IMPORT_SETTING_KEY,
   type SupplierField,
+  CONTRACT_CONTACT_SETTING_KEY,
 } from '../../terms/quote.ts'
 import { QUOTE_IMPORT_FALLBACK, QUOTE_IMPORT_CEILING } from './quote-import-config.ts'
 import type { SettingGroupKey } from '../domain/setting-group.ts'
@@ -146,6 +147,11 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     // 견적서에는 안 찍는다 — 견적서 연락처는 만든 사람이다(QUOTE.supplierContact). 계약서 당사자 표시가 쓴다
     key: 'quote.supplier.phone', label: '대표 전화번호', kind: 'text', group: 'quote',
     fallback: '', description: '회사 대표 번호입니다. 계약서 {{공급자.전화번호}} 칸에 들어갑니다. 견적서에는 만든 사람 번호가 찍힙니다.',
+  },
+  {
+    // 계약서 우리 당사자 칸의 담당자 — 견적서에는 안 찍는다, 견적서 연락처는 만든 사람이다 (P0190 I02)
+    key: 'quote.supplier.contact', label: '계약 담당자', kind: 'text', group: 'quote',
+    fallback: '', description: '계약서 우리 회사 당사자 칸에 들어가는 담당자 이름과 연락처입니다. 계약서 {{공급자.담당자}} 칸에 들어갑니다.',
   },
   {
     // 견적서 공급자 칸에 찍힌다, 비어 있으면 줄이 안 나온다. 견적마다 따로 적을 수도 있다 (P0189 I08c)
@@ -553,6 +559,15 @@ export async function readQuoteSupplier(db: CrmDb): Promise<Record<SupplierField
     out[f] = hit ? String(hit.valueJson ?? '') : ''
   }
   return out
+}
+
+/** 계약서 우리 당사자 칸을 채울 값 — 견적서 공급자 칸과 같은 설정에 담당자 하나를 더한다 (P0190 I02) */
+export async function readContractSelf(db: CrmDb): Promise<{ name: string; bizNo: string; ceo: string; address: string; phone: string; contact: string }> {
+  const [s, contact] = await Promise.all([readQuoteSupplier(db), resolveSetting(db, CONTRACT_CONTACT_SETTING_KEY)])
+  return {
+    name: s.name, bizNo: s.bizNo, ceo: s.ceo, address: s.address, phone: s.phone,
+    contact: typeof contact.value === 'string' ? contact.value : '',
+  }
 }
 
 export async function readSecret(db: CrmDb, key: string): Promise<string | null> {

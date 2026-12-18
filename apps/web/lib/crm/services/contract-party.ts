@@ -21,7 +21,7 @@ export const MAX_PARTIES = 20
 const MAX_NAME = 200
 const MAX_VALUE = 500
 
-const SNAPSHOT_KEYS = ['name', 'ceo', 'bizNo', 'address', 'phone'] as const
+const SNAPSHOT_KEYS = ['name', 'ceo', 'bizNo', 'address', 'phone', 'contact'] as const
 export type PartySnapshot = { name: string } & Partial<Record<Exclude<(typeof SNAPSHOT_KEYS)[number], 'name'>, string>>
 
 export interface PartyInput {
@@ -98,6 +98,45 @@ export function partiesFromQuote(doc: QuoteDocument, customerCompanyId: string |
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any
 
+/** 회사 설정에서 우리 당사자 칸을 채울 값 — 설정 키는 quote.supplier.* 다 */
+export interface SelfInfo { name: string; bizNo: string; ceo: string; address: string; phone: string; contact: string }
+
+const filled = (o: Record<string, string | null | undefined>): Record<string, string> =>
+  Object.fromEntries(Object.entries(o).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== '').map(([k, v]) => [k, v.trim()]))
+
+/**
+ * 당사자 스냅샷의 빈 칸을 채운다 (P0190 I02).
+ *
+ * 우리 회사(isSelf)는 회사 설정, 고른 거래처(companyId)는 거래처 기록의 사업자번호 주소.
+ * **넘긴 값이 이긴다.** 계약서에 따로 적은 값을 설정 값이 덮지 않는다. 빈 칸은 빈 채로 저장되고,
+ * 내보낼 때 빠진 칸 이름으로 막힌다 (missingFields).
+ */
+export function fillSnapshots(
+  parties: readonly PartyInput[], self: SelfInfo, companies: ReadonlyMap<string, { bizNo: string | null; address: string | null }>,
+): PartyInput[] {
+  return parties.map((p) => {
+    const from = p.isSelf
+      ? filled({ ...self })
+      : p.companyId ? filled({ ...(companies.get(p.companyId) ?? {}) }) : {}
+    return { ...p, snapshot: { ...from, ...filled(p.snapshot), name: p.snapshot.name } as PartySnapshot }
+  })
+}
+
+/** 회사 설정과 거래처 기록을 읽어 스냅샷을 채운다 — 만들기와 당사자 고치기가 같은 길을 쓴다 */
+export async function fillPartySnapshots(
+  db: Db, parties: readonly PartyInput[], readSelf: () => Promise<SelfInfo>,
+): Promise<PartyInput[]> {
+  const ids = [...new Set(parties.map((p) => p.companyId).filter((x): x is string => x !== null))]
+  const [self, rows] = await Promise.all([
+    parties.some((p) => p.isSelf) ? readSelf() : Promise.resolve({ name: '', bizNo: '', ceo: '', address: '', phone: '', contact: '' }),
+    ids.length ? db.crmCompany.findMany({ where: { id: { in: ids } }, select: { id: true, bizNo: true, address: true } }) : Promise.resolve([]),
+  ])
+  const companies = new Map<string, { bizNo: string | null; address: string | null }>(
+    (rows as { id: string; bizNo: string | null; address: string | null }[]).map((r) => [r.id, { bizNo: r.bizNo, address: r.address }]),
+  )
+  return fillSnapshots(parties, self, companies)
+}
+
 /** 고른 회사가 이 워크스페이스에 있는지 — 가드가 남의 워크스페이스 행을 0건으로 만든다 */
 export async function assertPartyCompanies(db: Db, parties: readonly PartyInput[]): Promise<void> {
   const ids = [...new Set(parties.map((p) => p.companyId).filter((x): x is string => x !== null))]
@@ -127,11 +166,13 @@ export function autoValuesFromParties(parties: readonly PartyInput[], contractNo
     'supplier.bizNo': supplier?.bizNo ?? '',
     'supplier.address': supplier?.address ?? '',
     'supplier.phone': supplier?.phone ?? '',
+    'supplier.contact': supplier?.contact ?? '',
     'customer.name': customer?.name ?? '',
     'customer.ceo': customer?.ceo ?? '',
     'customer.bizNo': customer?.bizNo ?? '',
     'customer.address': customer?.address ?? '',
     'customer.phone': customer?.phone ?? '',
+    'customer.contact': customer?.contact ?? '',
     'contract.no': contractNo,
   }
 }

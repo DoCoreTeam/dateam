@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { checkParties, partiesFromQuote, MAX_PARTIES, type PartyInput } from './contract-party.ts'
+import { checkParties, fillSnapshots, partiesFromQuote, autoValuesFromParties, MAX_PARTIES, type PartyInput } from './contract-party.ts'
 import { createContract } from './contract-create.ts'
 import { CrmError } from '../domain/errors.ts'
 import { guardContractSensitivity, runAsCrmViewer, currentCrmViewerRole } from '../domain/contract-sensitivity.ts'
@@ -99,7 +99,11 @@ function fakeDb(opts: { existingNos?: string[]; companies?: string[]; deals?: st
     crmContractTemplateVersion: {
       findFirst: async () => ({ body: [{ id: 'k1', title: '제1조 (목적)', html: '<p>목적</p>' }] }),
     },
-    crmCompany: { count: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => (opts.companies ?? []).includes(id)).length },
+    crmCompany: {
+      count: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.filter((id) => (opts.companies ?? []).includes(id)).length,
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in
+        .filter((id) => (opts.companies ?? []).includes(id)).map((id) => ({ id, bizNo: `${id}-biz`, address: `${id} 주소` })),
+    },
     crmDeal: { findFirst: async ({ where }: { where: { id: string } }) => ((opts.deals ?? []).includes(where.id) ? { businessTypeKey: null } : null) },
     crmContract: {
       create: async (args: unknown) => {
@@ -224,4 +228,46 @@ test('번호 셈은 등급 거름망을 안 지나 회사 단위 계약 번호�
   assert.match(db.store.rawSql[0], /current_setting\('app\.workspace_id', true\)/)
   const fn = read('lib/crm/services/contract.ts').split('export async function nextContractNo')[1].split('\n}\n')[0]
   assert.doesNotMatch(fn, /c\(tx\)\.findFirst/, '모델 조회로 세면 거름망이 회사 단위 번호를 뺀다')
+})
+
+
+// ------------------------------------------------------------
+// 상호만 넘겨도 채운다 (P0190 I02)
+// ------------------------------------------------------------
+
+test('상호만 넘기면 우리는 회사 설정, 거래처는 거래처 기록으로 채우고 넘긴 값이 이긴다', () => {
+  const self = { name: '설정 상호', bizNo: '111-11-11111', ceo: '김대표', address: '서울 강남', phone: '02-000-0000', contact: '홍담당' }
+  const companies = new Map([['co-a', { bizNo: '222-22-22222', address: '부산 해운대' }]])
+  const parties = checkParties([
+    { role: 'CUSTOMER', isSelf: true, snapshot: { name: '우리 상호', ceo: '직접 쓴 대표' } },
+    { role: 'SUPPLIER', isSelf: false, companyId: 'co-a', snapshot: { name: '우연컴퍼니' } },
+    { role: 'OTHER', isSelf: false, snapshot: { name: '연결 없는 곳' } },
+  ], 'PURCHASE')
+  const [us, them, other] = fillSnapshots(parties, self, companies)
+  assert.deepEqual(us.snapshot, { name: '우리 상호', bizNo: '111-11-11111', ceo: '직접 쓴 대표', address: '서울 강남', phone: '02-000-0000', contact: '홍담당' })
+  assert.deepEqual(them.snapshot, { name: '우연컴퍼니', bizNo: '222-22-22222', address: '부산 해운대' })
+  assert.deepEqual(other.snapshot, { name: '연결 없는 곳' })
+  const v = autoValuesFromParties([us, them], 'CT-1')
+  assert.equal(v['customer.bizNo'], '111-11-11111')
+  assert.equal(v['customer.contact'], '홍담당')
+  assert.equal(v['supplier.address'], '부산 해운대')
+})
+
+test('회사 설정이 비어 있으면 빈 칸으로 저장된다 — 내보낼 때 막힌다', () => {
+  const empty = { name: '', bizNo: '', ceo: '', address: '', phone: '', contact: '' }
+  const [us] = fillSnapshots(checkParties([{ role: 'SUPPLIER', isSelf: true, snapshot: { name: '우리' } }], 'SALES'), empty, new Map())
+  assert.deepEqual(us.snapshot, { name: '우리' })
+})
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const asAny = (d: unknown) => d as any
+
+test('만들기가 거래처 기록을 당사자 스냅샷에 담는다', async () => {
+  const db = fakeDb({ companies: ['co-a'] })
+  await createContract(asAny(db), 'ws1', 'm1', {
+    direction: 'PURCHASE', title: '매입', templateId: 'tpl',
+    parties: [{ role: 'CUSTOMER', isSelf: true, snapshot: { name: '우리' } }, { role: 'SUPPLIER', isSelf: false, companyId: 'co-a', snapshot: { name: '상대' } }],
+  })
+  const row = (db as unknown as { store: { parties: { snapshot: Record<string, string> }[] } }).store.parties[1]
+  assert.deepEqual(row.snapshot, { name: '상대', bizNo: 'co-a-biz', address: 'co-a 주소' })
 })

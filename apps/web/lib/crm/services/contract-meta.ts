@@ -19,7 +19,8 @@ import { sensitivityOfDirection, visibleSensitivities } from '../domain/contract
 import type { CrmRole } from '../auth/role.ts'
 import { CONTRACT_SELECT, cleanTitle, findContract, manualOf, toRow, type ContractRow } from './contract.ts'
 import { CONTRACT_DIRECTIONS, CONTRACT_DOC_LAYERS, CONTRACT_FORM_OWNERS } from './contract-create.ts'
-import { assertPartyCompanies, autoValuesFromParties, checkParties, replaceParties } from './contract-party.ts'
+import { assertPartyCompanies, autoValuesFromParties, checkParties, fillPartySnapshots, replaceParties } from './contract-party.ts'
+import { readContractSelf } from './setting.ts'
 import { CONTRACT_MSG, CONTRACT_META } from '../../terms/contract-doc.ts'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,8 +58,9 @@ export async function updateContractMeta(
     let currentVersionNo = contract.currentVersionNo
     if (input.parties !== undefined) {
       if (contract.quoteId) throw new CrmError('VALIDATION_FAILED', CONTRACT_META.partiesFollowQuote, { field: 'parties' })
-      const parties = checkParties(input.parties, nextDirection)
-      await assertPartyCompanies(tx, parties)
+      const checked = checkParties(input.parties, nextDirection)
+      await assertPartyCompanies(tx, checked)
+      const parties = await fillPartySnapshots(tx, checked, () => readContractSelf(db))
       await replaceParties(tx, workspaceId, id, parties)
       currentVersionNo = await writePartyVersion(tx, workspaceId, actor.memberId, contract, autoValuesFromParties(parties, contract.contractNo))
     }

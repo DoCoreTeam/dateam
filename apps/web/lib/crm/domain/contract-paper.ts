@@ -64,7 +64,7 @@ function signersHtml(l: ContractLayout): string {
     + `<p>${CONTRACT_LAYOUT.colName} ${escapeHtml(s.name)}</p>`
     + `<p>${CONTRACT_LAYOUT.colAddress} ${escapeHtml(s.address)}</p>`
     + `<p>${CONTRACT_LAYOUT.colCeo} ${escapeHtml(s.ceo)} ${escapeHtml(l.markLabel)}</p>`
-    + `</td><td class="seal"><span>${escapeHtml(l.sealLabel)}</span></td>`).join('')
+    + `</td><td class="seal">${s.seal ? `<img class="seal-img" src="${s.seal}" alt="">` : `<span>${escapeHtml(l.sealLabel)}</span>`}</td>`).join('')
   return `<table class="signers"><tbody><tr>${cells}</tr></tbody></table>`
 }
 
@@ -125,6 +125,7 @@ export function contractPaperCss(family?: string): string {
 .contract-paper td.signer { width: 33%; padding: 0 2mm 0 0; }
 .contract-paper td.signer .role { font-weight: 700; }
 .contract-paper td.seal { width: 17%; vertical-align: middle; }
+.contract-paper td.seal .seal-img { width: ${mm(PAGE.sealMm)}; height: ${mm(PAGE.sealMm)}; object-fit: contain; }
 .contract-paper td.seal span { display: inline-block; width: ${mm(PAGE.sealMm)}; height: ${mm(PAGE.sealMm)}; line-height: ${mm(PAGE.sealMm)}; text-align: center; border: 0.75pt dashed #999; color: #999; font-size: ${pt(PAGE.smallPt)}; }
 .contract-paper .paper-foot { margin-top: 6mm; color: #777; font-size: ${pt(PAGE.smallPt)}; text-align: right; }
 `

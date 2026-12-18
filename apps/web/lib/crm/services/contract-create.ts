@@ -19,7 +19,8 @@ import {
   retryOnNumberTaken, toRow, type ContractRow,
 } from './contract.ts'
 import { planAssembly } from './contract-assembly.ts'
-import { assertPartyCompanies, autoValuesFromParties, checkParties, writeParties } from './contract-party.ts'
+import { assertPartyCompanies, autoValuesFromParties, checkParties, fillPartySnapshots, writeParties } from './contract-party.ts'
+import { readContractSelf } from './setting.ts'
 import { kstTodayKey } from '../../datetime/kst.ts'
 import { CONTRACT_MSG } from '../../terms/contract-doc.ts'
 
@@ -76,9 +77,11 @@ export async function createContract(
   const formOwner = pickEnum(input.formOwner, CONTRACT_FORM_OWNERS, 'OURS', CONTRACT_MSG.badFormOwner, 'formOwner')
   const docLayer = pickEnum(input.docLayer, CONTRACT_DOC_LAYERS, 'STANDALONE', CONTRACT_MSG.badDocLayer, 'docLayer')
   const title = cleanTitle(input.title, '')
-  const parties = checkParties(input.parties, direction)
   const manual = checkManualFields(input.manual)
-  await assertPartyCompanies(db, parties)
+  const checked = checkParties(input.parties, direction)
+  await assertPartyCompanies(db, checked)
+  // 상호만 넘겨도 우리 회사는 회사 설정, 거래처는 거래처 기록으로 채운다 (P0190 I02)
+  const parties = await fillPartySnapshots(db, checked, () => readContractSelf(db))
 
   const dealId = typeof input.dealId === 'string' && input.dealId ? input.dealId : null
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

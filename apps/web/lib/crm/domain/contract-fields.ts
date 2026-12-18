@@ -49,6 +49,7 @@ export const CONTRACT_FIELDS: readonly ContractFieldDef[] = [
   { key: 'supplier.bizNo', label: CONTRACT_FIELD_LABEL['supplier.bizNo'], source: 'supplier', kind: 'text', auto: true },
   { key: 'supplier.address', label: CONTRACT_FIELD_LABEL['supplier.address'], source: 'supplier', kind: 'text', auto: true },
   { key: 'supplier.phone', label: CONTRACT_FIELD_LABEL['supplier.phone'], source: 'supplier', kind: 'text', auto: true },
+  { key: 'supplier.contact', label: CONTRACT_FIELD_LABEL['supplier.contact'], source: 'supplier', kind: 'text', auto: true },
   { key: 'customer.name', label: CONTRACT_FIELD_LABEL['customer.name'], source: 'customer', kind: 'text', auto: true },
   { key: 'customer.contact', label: CONTRACT_FIELD_LABEL['customer.contact'], source: 'customer', kind: 'text', auto: true },
   { key: 'customer.ceo', label: CONTRACT_FIELD_LABEL['customer.ceo'], source: 'customer', kind: 'text', auto: false },
