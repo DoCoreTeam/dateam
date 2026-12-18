@@ -60,6 +60,7 @@ import {
 } from '../../terms/quote.ts'
 import { kstDeadlineIso, kstTodayKey } from '../../datetime/kst.ts'
 import { readQuoteNoPattern, readQuoteSupplier, readQuoteImages } from './setting.ts'
+import { checkSupplierOverride, withSupplierOverride, type SupplierOverride } from './quote-supplier.ts'
 import { freezeAsset } from './quote-asset.ts'
 
 // ------------------------------------------------------------
@@ -330,7 +331,11 @@ const QUOTE_KEYS = new Set([
   ...QUOTE_PRICING_KEYS,
   // 받아들인 AI 읽기 — 칼럼이 아니라 품목 별칭으로 간다(quote-alias-learn)
   'learnedAliases',
+  // 이 견적만의 공급자 주소 전화 팩스 (P0189 I08c) — 회사 설정은 그대로다
+  'supplier',
 ])
+/** 고치기는 만들기 칸에 사람이 고친 거래 조건 문구를 더 받는다 */
+const UPDATE_QUOTE_KEYS = new Set([...QUOTE_KEYS, 'termsSnapshot'])
 
 /** 모르는 이름이 섞여 있으면 **거절한다** — 조용히 버리면 보낸 쪽은 반영된 줄 안다 */
 function rejectUnknownKeys(obj: unknown, allowed: Set<string>, where: string): void {
@@ -841,6 +846,8 @@ export interface QuoteImportCheckInput {
 const TOTAL_VERDICTS = new Set(['match', 'mismatch', 'no_reference'])
 
 export interface CreateQuoteInput extends QuotePricingInput {
+  /** 이 견적만의 공급자 주소 전화 팩스. 빈 값은 회사 설정 값 (I08c) */
+  supplier?: SupplierOverride
   /** 글로 채우기에서 AI 가 읽고 사람이 받아들인 낱말 — 품목 별칭이 된다 */
   learnedAliases?: unknown
   /** 고른 거래 조건. 순서가 곧 인쇄 순서다 */
@@ -965,6 +972,7 @@ export async function createQuote(
   input: CreateQuoteInput,
 ): Promise<QuoteRow> {
   rejectUnknownKeys(input, QUOTE_KEYS, '견적')
+  const supplierOverride = checkSupplierOverride(input.supplier)
   if (!input.dealId) {
     throw new CrmError('VALIDATION_FAILED', '견적을 붙일 딜을 선택해 주세요.', { field: 'dealId' })
   }
@@ -1036,7 +1044,7 @@ export async function createQuote(
       굳힌 것이 아니다.
     */
     const asDb = tx as unknown as Parameters<typeof readQuoteSupplier>[0]
-    const supplierSnapshot = await readQuoteSupplier(asDb)
+    const supplierSnapshot = withSupplierOverride(await readQuoteSupplier(asDb), supplierOverride)
     /*
       로고와 직인을 **한 번에** 읽어 굳힌다. 둘을 따로 읽으면 그 사이에 설정이 바뀔 때
       한 견적서가 옛 로고와 새 직인을 함께 찍는 일이 생긴다.
@@ -1275,6 +1283,8 @@ async function approvalThreshold(tx: any): Promise<number> {
 }
 
 export interface UpdateQuoteInput extends QuotePricingInput {
+  /** 이 견적만의 공급자 주소 전화 팩스. 빈 값은 회사 설정 값으로 돌린다, 작성 중일 때만 (I08c) */
+  supplier?: SupplierOverride
   learnedAliases?: unknown
   termIds?: string[]
   /** 이 견적에 인쇄할 거래 조건 문구, 줄마다 하나. 주면 그대로 저장하고 빈 목록은 조건을 다 지운다 */
@@ -1327,6 +1337,9 @@ export async function updateQuote(
   id: string,
   input: UpdateQuoteInput,
 ): Promise<QuoteRow> {
+  // 모르는 칸은 거절한다 — 받지 않는 칸에 200 을 주면 보낸 쪽은 반영된 줄 안다 (REQ-100)
+  rejectUnknownKeys(input, UPDATE_QUOTE_KEYS, '견적')
+  const supplierOverride = checkSupplierOverride(input.supplier)
   return withCrmTx(workspaceId, async (tx) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const before = await (tx as any).crmQuote.findFirst({ where: { id }, select: SELECT })
@@ -1375,6 +1388,18 @@ export async function updateQuote(
     */
     if (input.sourceSnapshotId !== undefined) {
       data.sourceSnapshotId = normalizeText(input.sourceSnapshotId)
+    }
+    /*
+      **이 견적만의 공급자 칸(I08c)은 사람이 고른 것이라 다시 굳는다.** 덮는 것은 주소 전화 팩스 셋뿐이고
+      나머지 칸은 만든 날 굳은 그대로다. 보낸 견적은 고객이 든 문서와 달라지므로 작성 중일 때만 받는다.
+    */
+    if (supplierOverride) {
+      if (before.status !== 'DRAFT') {
+        throw new CrmError('VALIDATION_FAILED', '이미 보낸 견적의 공급자 정보는 고칠 수 없습니다. 새 견적을 만들어 주세요.', { field: 'supplier', status: before.status })
+      }
+      const settings = await readQuoteSupplier(tx as unknown as Parameters<typeof readQuoteSupplier>[0])
+      const frozen = (before.supplierSnapshot ?? {}) as Record<string, string>
+      data.supplierSnapshot = withSupplierOverride(Object.keys(frozen).length > 0 ? frozen : settings, supplierOverride, settings)
     }
     if (input.title !== undefined) {
       const title = requireText(input.title)

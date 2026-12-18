@@ -1503,6 +1503,10 @@
           "type": "string",
           "description": "그 쪽을 오려 둔 첨부 id. 조각을 나중에 붙이면 수정 경로로 채운다"
          },
+         "supplier": {
+          "type": "object",
+          "description": "이 견적만의 공급자 주소 전화 팩스. 빈 값은 회사 설정 값 (I08c)"
+         },
          "supplyRoundingUnit": {
           "description": "할인 후 공급가 절사 단위(원). 제품으로 채우면 제품의 값이 온다. 0 = 안 함"
          },
@@ -31698,6 +31702,10 @@
           "type": "string",
           "description": "원본 조각(첨부 id). **만들 때가 아니라 여기로 온다** — 견적이 생긴 뒤에야"
          },
+         "supplier": {
+          "type": "object",
+          "description": "이 견적만의 공급자 주소 전화 팩스. 빈 값은 회사 설정 값으로 돌린다, 작성 중일 때만 (I08c)"
+         },
          "supplyRoundingUnit": {
           "description": "공급가 절사도 안 주면 저장된 것 그대로"
          },
@@ -61016,5 +61024,5 @@
    }
   }
  },
- "x-spec-hash": "833922e90cf0d05e"
+ "x-spec-hash": "6743f65c0b4397d3"
 }

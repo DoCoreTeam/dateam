@@ -15,6 +15,7 @@
 import { LINE_KIND_UNIT, type QuoteLineKind } from '@/lib/terms/cost'
 import { computePeriod } from '@/lib/crm/domain/quote-rate'
 import { todayPlus } from '@/components/ui/DateField'
+import { customSupplierOf, type SupplierOverride } from '@/lib/crm/services/quote-supplier'
 // 규격·구성을 붙이고 가르는 규칙은 화면 밖에 둔다 — 부품 파일은 node --test 가 못 읽는다
 export { joinSpec, splitSpec } from '@/lib/crm/domain/quote-spec'
 // 산식도 같은 이유로 밖에 있다. 글 짓는 일은 quote-rate-text 한 곳이다
@@ -133,6 +134,8 @@ export interface QuoteDraft {
    * 억지로 채우게 하면 아무나 골라 넣는다(사용자 지시).
    */
   recipientPersonId: string | null
+  /** 이 견적만의 공급자 주소 전화 팩스 — 빈 칸은 회사 설정 그대로 (P0189 I08c) */
+  supplier: SupplierOverride
   /**
    * 이 견적에 실을 거래 조건 — **고른 순서가 곧 인쇄 순서**다.
    * 통째로 적어 둔 한 덩어리가 아니라 항목이라, 사업마다 필요한 것만 나간다.
@@ -260,6 +263,7 @@ export function newQuoteDraft(
     validUntil: todayPlus(validDays),
     notesMd: '',
     recipientPersonId: null,
+    supplier: {},
     termIds: [],
     termLines: null,
     sections: [],
@@ -295,6 +299,7 @@ export function quoteToDraft(body: any): QuoteDraft {
     notesMd: body.notesMd ?? '',
     status: body.status,
     recipientPersonId: body.recipientPersonId ?? null,
+    supplier: customSupplierOf(body.supplierSnapshot),
     termIds: body.termIds ?? [],
     termLines: Array.isArray(body.termsSnapshot) ? body.termsSnapshot.map(String) : null,
     sections: (body.sections ?? []).map((x: { id: string; name: string; roundingUnit?: number; businessTypeKey?: string | null }) => ({

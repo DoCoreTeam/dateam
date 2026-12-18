@@ -18,7 +18,7 @@
  */
 
 import {
-  QUOTE, hangulAmount, SUPPLIER_ORDER, SUPPLIER_LABEL, type SupplierField,
+  QUOTE, hangulAmount, SUPPLIER_ORDER, SUPPLIER_LABEL, SUPPLIER_OPTIONAL, type SupplierField,
   RATE_AXIS_ORDER, LINE_NOTE_ORDER, TOTAL_CONV_ORDER,
   type RateAxisKey, type LineNoteKey, type TotalConvKey,
   DURATION_UNIT_LABEL, type DurationUnit,
@@ -45,6 +45,8 @@ export interface DocumentSupplier {
   address: string
   /** 대표 번호 — 견적서에는 안 찍는다(연락처는 만든 사람). 계약서 당사자 칸이 쓴다 */
   phone: string
+  /** 팩스 — 비어 있으면 견적서에 줄이 안 나온다 (I08c) */
+  fax: string
   bizType: string
   bizItem: string
   /** 기본 거래 조건 — 견적마다 안 적어도 되도록 */
@@ -725,6 +727,7 @@ export function buildQuoteDocument(input: BuildQuoteDocumentInput): QuoteDocumen
       ceo: text(input.supplier.ceo),
       address: text(input.supplier.address),
       phone: text(input.supplier.phone),
+      fax: text((input.supplier as { fax?: string | null }).fax),
       bizType: primaryLine(input.supplier.bizType),
       bizItem: primaryLine(input.supplier.bizItem),
       terms: text(input.supplier.terms),
@@ -917,7 +920,7 @@ export function hasDiscount(doc: Pick<QuoteDocument, 'lines' | 'totals'>): boole
 
 /** 문서를 내보내도 되나 — 공급자 정보가 비면 «상호 없는 견적서»가 나간다 */
 export function missingSupplierFields(doc: QuoteDocument): SupplierField[] {
-  return SUPPLIER_ORDER.filter((f) => doc.supplier[f] === '')
+  return SUPPLIER_ORDER.filter((f) => !SUPPLIER_OPTIONAL.has(f) && doc.supplier[f] === '')
 }
 
 export { SUPPLIER_ORDER, SUPPLIER_LABEL, type SupplierField }

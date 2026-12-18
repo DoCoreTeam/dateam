@@ -42,6 +42,12 @@ export const QUOTE = {
   supplierCeo: '대표자',
   supplierAddress: '주소',
   supplierPhone: '대표 전화번호',
+  supplierFax: '팩스',
+  /** 견적마다 공급자 주소 전화 팩스 (P0189 I08c) */
+  supplierOverride: '공급자 주소 전화 팩스',
+  supplierOverrideHint: '이 견적서에만 찍힙니다. 회사 설정 값은 바뀌지 않습니다.',
+  supplierUseSetting: '회사 설정 그대로',
+  supplierUseCustom: '이 견적만 따로 적기',
   supplierBizType: '업태',
   supplierBizItem: '종목',
   /**
@@ -1225,7 +1231,7 @@ export function hangulAmount(minor: bigint | string | number, currency: string):
 // ------------------------------------------------------------
 
 export type SupplierField =
-  | 'name' | 'bizNo' | 'ceo' | 'address' | 'phone' | 'bizType' | 'bizItem' | 'terms'
+  | 'name' | 'bizNo' | 'ceo' | 'address' | 'phone' | 'fax' | 'bizType' | 'bizItem' | 'terms'
 
 /** 설정 키(`quote.supplier.*`) → 문서에 찍히는 라벨 */
 export const SUPPLIER_LABEL: Record<SupplierField, string> = {
@@ -1234,6 +1240,7 @@ export const SUPPLIER_LABEL: Record<SupplierField, string> = {
   ceo: QUOTE.supplierCeo,
   address: QUOTE.supplierAddress,
   phone: QUOTE.supplierPhone,
+  fax: QUOTE.supplierFax,
   bizType: QUOTE.supplierBizType,
   bizItem: QUOTE.supplierBizItem,
   terms: QUOTE.terms,
@@ -1254,6 +1261,7 @@ export const SUPPLIER_SETTING_KEY: Record<SupplierField, string> = {
   ceo: 'quote.supplier.ceo',
   address: 'quote.supplier.address',
   phone: 'quote.supplier.phone',
+  fax: 'quote.supplier.fax',
   bizType: 'quote.supplier.bizType',
   bizItem: 'quote.supplier.bizItem',
   terms: 'quote.supplier.terms',
@@ -1308,8 +1316,11 @@ export const QUOTE_IMPORT_SETTING_KEY = {
 
 /** 문서에 찍히는 순서 — 세금계산서와 같은 순서다(사람이 눈으로 대조한다) */
 export const SUPPLIER_ORDER: readonly SupplierField[] = [
-  'name', 'bizNo', 'ceo', 'address', 'bizType', 'bizItem',
+  'name', 'bizNo', 'ceo', 'address', 'fax', 'bizType', 'bizItem',
 ]
+
+/** 비어도 되는 공급자 칸 — 팩스가 없는 회사가 많다, 빠진 칸 경고에서 뺀다 */
+export const SUPPLIER_OPTIONAL: ReadonlySet<SupplierField> = new Set<SupplierField>(['fax'])
 
 /**
  * 견적 보냄 체크 — 딜 화면 견적 카드 (P0132 I13)

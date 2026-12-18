@@ -117,7 +117,7 @@ test('★ 만들 때 셋을 다 굳힌다 — 조건·공급자·로고', () => 
   const body = live(QUOTE.slice(from, next > 0 ? next : undefined))
 
   assert.ok(/const termsSnapshot = await resolveTermsSnapshot\(tx, termIds\)/.test(body), '조건을 안 굳힌다')
-  assert.ok(/const supplierSnapshot = await readQuoteSupplier\(/.test(body), '공급자를 안 굳힌다')
+  assert.ok(/const supplierSnapshot = withSupplierOverride\(await readQuoteSupplier\(/.test(body), '공급자를 안 굳힌다')
   assert.ok(/const logoAssetHash = await freezeAsset\(/.test(body), '로고를 안 굳힌다')
 
   /*
@@ -144,7 +144,9 @@ test('★ 고칠 때 공급자와 로고는 다시 안 굳는다 — 저장할 �
   const from = QUOTE.indexOf('export async function updateQuote')
   const next = QUOTE.indexOf('export async function', from + 1)
   const body = live(QUOTE.slice(from, next > 0 ? next : undefined))
-  assert.ok(!/data\.supplierSnapshot/.test(body), 'updateQuote 가 공급자를 다시 굳힌다')
+  // 공급자는 사람이 이 견적에서 고른 세 칸(I08c)만 다시 굳는다 — 설정을 통째로 다시 읽어 덮지 않는다
+  const supplierWrites = body.match(/data\.supplierSnapshot = [^\n]+/g) ?? []
+  assert.ok(supplierWrites.every((w) => /= withSupplierOverride\(/.test(w)), 'updateQuote 가 공급자를 다시 굳힌다')
   assert.ok(!/data\.logoAssetHash/.test(body), 'updateQuote 가 로고를 다시 굳힌다')
   assert.ok(!/data\.sealAssetHash/.test(body), 'updateQuote 가 직인을 다시 굳힌다')
   // 조건만은 다시 굳는다 — 사용자가 고른 것이기 때문이다

@@ -143,6 +143,7 @@ const COVERED: Record<string, string> = {
 const EXEMPT: Record<string, string> = {
   'totals.sectionRoundingMinor': '묶음 절사 합은 할인 줄에 합쳐 인쇄되고 계약서는 합계와 공급가액을 쓴다',
   'supplier.bizType': '업태는 사업자등록 서식의 칸이고 계약서 당사자 표시에 안 쓴다',
+  'supplier.fax': '팩스는 견적서 공급자 칸 표시용이다. 계약서 당사자 표는 상호 사업자등록번호 주소 대표자를 쓴다',
   'supplier.bizItem': '종목은 사업자등록 서식의 칸이고 계약서 당사자 표시에 안 쓴다',
   'supplier.terms': '설정의 옛 기본 조건 한 덩어리다. 계약서는 견적이 고른 조건(terms)을 쓴다',
   'owner.title': '우리 담당 직함은 견적서 담당란 표시용이다. 계약서 서명란은 대표자가 선다',

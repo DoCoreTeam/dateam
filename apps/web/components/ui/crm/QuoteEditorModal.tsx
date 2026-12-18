@@ -65,6 +65,7 @@ const TiptapEditor = dynamic(() => import('@/components/ui/TiptapEditor'), { ssr
 // 폼의 «모양»은 옆 파일에 있다. 여기서는 동작만 다룬다.
 // 재수출하는 이유: 견적서 보기·딜 상세가 이미 이 경로로 import 하고 있다 —
 // 경로를 바꾸면 그 화면들이 같이 깨지고, 그건 이 항목이 하려던 일이 아니다.
+import QuoteSupplierFields, { supplierPatch } from './QuoteSupplierFields'
 export type { QuoteLineDraft, QuoteDraft } from './quote-draft-shape'
 export { newQuoteDraft, quoteToDraft } from './quote-draft-shape'
 import {
@@ -194,6 +195,8 @@ export default function QuoteEditorModal({ dealId, initial, onClose, onSaved }: 
         notesMd: draft.notesMd.trim() || null,
         recipientPersonId: draft.recipientPersonId,
         termIds: draft.termIds,
+        // 이 견적만의 공급자 칸 — 달라진 칸만 간다, 보낸 견적은 서버가 막는다 (I08c)
+        ...(linesLocked ? {} : (() => { const s = supplierPatch(initial.supplier, draft.supplier); return s ? { supplier: s } : {} })()),
         // 저장된 견적은 사람이 고친 문구가 그대로 간다, 서버가 고른 조건보다 이것을 먼저 쓴다
         ...(draft.termLines !== null ? { termsSnapshot: draft.termLines } : {}),
         // 절사 지시는 **항목과 함께** 잠긴다 — 보낸 견적의 금액은 못 고친다
@@ -282,6 +285,12 @@ export default function QuoteEditorModal({ dealId, initial, onClose, onSaved }: 
             받는 사람. 딜에 사람이 하나도 안 붙어 있으면 고를 것이 없으므로 자리를 만들지 않는다 —
             빈 드롭다운은 «고를 수 있는데 비었다»로 읽혀 사람을 헤매게 한다.
           */}
+          {!linesLocked && (
+            <QuoteSupplierFields
+              value={draft.supplier} fieldClassName={styles.field} disabled={saving}
+              onChange={(supplier) => setDraft((d) => ({ ...d, supplier }))}
+            />
+          )}
           {people.length > 0 && (
             <div className={styles.field}>
               <label className="label" htmlFor="quote-recipient">{QUOTE.recipient}</label>
