@@ -7,7 +7,9 @@ import {
   fieldToken, UnknownFieldError, EMPTY_FIELD, PENDABLE_FIELDS,
 } from './contract-fields.ts'
 import { autoValuesFromParties, checkParties } from '../services/contract-party.ts'
-import { checkManualFields } from '../services/contract.ts'
+import { checkManualFields, assertBlanksInBody } from '../services/contract.ts'
+import { assertExportable } from '../services/contract-export.ts'
+import { scanBlanks, unfilledBlanks, blankKey } from './contract-fields.ts'
 import { CrmError } from './errors.ts'
 import type { QuoteDocument } from './quote-document.ts'
 import { CONTRACT_FIELD_LABEL, CONTRACT_LAYOUT } from '../../terms/contract-doc.ts'
@@ -295,4 +297,30 @@ test('고치기 화면은 필수 칸에 협의 후 기재 단추와 고를 값 �
   assert.match(src, /PENDABLE_FIELDS\.has\(f\.key\)/)
   assert.match(src, /\[f\.key\]: CONTRACT_LAYOUT\.pending/)
   assert.match(src, /f\.options \? \(/)
+})
+
+test('본문 대괄호 칸은 계약 입력값으로 채우고 비면 이름을 남긴다 (I08a)', () => {
+  const html = '<p>갑 [갑배분율], 을 [을배분율]. 정산은 [정산주기]마다, [갑배분율] 다시</p>'
+  assert.deepEqual(scanBlanks(html), ['갑배분율', '을배분율', '정산주기'])
+  const fv = mergeFieldValues({}, { [blankKey('갑배분율')]: '60%', [blankKey('을배분율')]: '<b>40%</b>', [blankKey('정산주기')]: CONTRACT_LAYOUT.pending })
+  const out = fillHtml(html, fv, null)
+  assert.ok(!/\[[가-힣]/.test(out), '대괄호가 남았다')
+  assert.match(out, /갑 60%, 을 &lt;b&gt;40%&lt;\/b&gt;/, '값은 escape 해서 넣는다')
+  assert.deepEqual(unfilledBlanks(out), [])
+  const empty = fillHtml(html, mergeFieldValues({}, {}), null)
+  assert.deepEqual(unfilledBlanks(empty), ['갑배분율', '을배분율', '정산주기'])
+})
+
+test('대괄호 칸 값은 이름 꼴을 보고 본문에 없는 이름은 거절한다 (I08a)', () => {
+  assert.deepEqual(checkManualFields({ [blankKey('갑배분율')]: ' 60% ' }), { [blankKey('갑배분율')]: '60%' })
+  assert.throws(() => checkManualFields({ 'blank.<script>': 'x' }), (e) => e instanceof CrmError)
+  const body = [{ id: 'c1', title: '제5조 (배분)', html: '<p>[갑배분율]</p>', origin: 'template' as const }]
+  assert.doesNotThrow(() => assertBlanksInBody({ [blankKey('갑배분율')]: '60%' }, body))
+  assert.throws(() => assertBlanksInBody({ [blankKey('지어낸칸')]: '1' }, body), (e) => e instanceof CrmError && e.code === 'VALIDATION_FAILED')
+})
+
+test('빈 대괄호 칸이 있으면 내보내기가 그 이름으로 막힌다 (I08a)', () => {
+  const html = fillHtml('<p>[정산통보일]</p>', mergeFieldValues({}, {}), null)
+  const paper = { clauses: [{ id: 'c1', title: '', html, origin: 'template' }], fieldValues: {} } as unknown as Parameters<typeof assertExportable>[0]
+  assert.throws(() => assertExportable(paper), (e) => e instanceof CrmError && (e.details as { missing: string[] }).missing.includes('[정산통보일]'))
 })

@@ -203,6 +203,10 @@ export function autoValuesFrom(doc: QuoteDocument, contractNo: string): Record<s
  */
 export function mergeFieldValues(auto: Record<string, string>, manual: Record<string, string>): FieldValues {
   const out: FieldValues = {}
+  // 대괄호 칸은 정해진 목록이 없다 — 사람이 넣은 값만 든다 (I08a)
+  for (const [k, m] of Object.entries(manual)) {
+    if (k.startsWith(BLANK_PREFIX) && m.trim() !== '') out[k] = { value: m.trim(), source: 'manual' }
+  }
   for (const f of VALUE_FIELDS) {
     if (f.kind === 'block') continue
     const m = manual[f.key]
@@ -229,6 +233,40 @@ export const PENDABLE_FIELDS: ReadonlySet<string> = new Set([
   ...['supplier', 'customer'].flatMap((s) => ['name', 'bizNo', 'address', 'ceo'].map((k) => `${s}.${k}`)),
   'contract.amount', 'contract.start', 'contract.end', 'contract.date',
 ])
+
+/**
+ * 본문 대괄호 칸 (P0189 I08a) — 가져온 양식에 남은 「[갑배분율]」 같은 빈자리.
+ * 정해진 칸 목록이 없으니 본문이 목록이다. 값은 `blank.이름` 으로 계약 입력값에 든다.
+ */
+const BLANK = /\[([가-힣][가-힣0-9 ]{0,19})\]/g
+export const BLANK_PREFIX = 'blank.'
+const BLANK_NAME = /^[가-힣][가-힣0-9 ]{0,19}$/
+export const blankKey = (name: string): string => `${BLANK_PREFIX}${name.trim()}`
+export const isBlankName = (name: string): boolean => BLANK_NAME.test(name)
+export const blankLabel = (name: string): string => `[${name}]`
+
+/** 본문에 나오는 대괄호 칸 이름, 나온 차례대로 한 번씩 */
+export function scanBlanks(html: string): string[] {
+  return [...new Set([...html.matchAll(BLANK)].map((m) => m[1].trim()))]
+}
+
+/** 비어서 내보낼 수 없는 대괄호 칸 표시 — 내보내기 검사가 이 표시를 센다 */
+const blankEmptySpan = (name: string): string =>
+  `<span class="field-empty" data-blank="${escapeHtml(name)}">${escapeHtml(blankLabel(name))}</span>`
+const BLANK_EMPTY = /<span class="field-empty" data-blank="([^"]*)">/g
+
+/** 채운 본문에 남은 빈 대괄호 칸 이름 */
+export function unfilledBlanks(filledHtml: string): string[] {
+  return [...new Set([...filledHtml.matchAll(BLANK_EMPTY)].map((m) => m[1]))]
+}
+
+function fillBlanks(html: string, values: FieldValues): string {
+  return html.replace(BLANK, (_w, raw: string) => {
+    const name = raw.trim()
+    const v = values[blankKey(name)]?.value ?? ''
+    return v === '' ? blankEmptySpan(name) : escapeHtml(v)
+  })
+}
 
 /** 블록 칸 — 품목표와 거래 조건. 값은 견적 문서에서 그때 만든다 */
 export function renderBlock(key: string, doc: QuoteDocument): string {
@@ -283,7 +321,7 @@ export function fillHtml(html: string, values: FieldValues, doc: QuoteDocument |
     if (!def || def.kind !== 'block') return whole
     return doc ? renderBlock(def.key, doc) : `<p>${EMPTY_FIELD}</p>`
   })
-  return blockFilled.replace(TOKEN, (_w, label: string) => {
+  const tokenFilled = blockFilled.replace(TOKEN, (_w, label: string) => {
     const def = BY_LABEL.get(label)!
     if (def.kind === 'block') return doc ? renderBlock(def.key, doc) : EMPTY_FIELD
     const v = values[def.aliasOf ?? def.key]?.value ?? ''
@@ -293,6 +331,7 @@ export function fillHtml(html: string, values: FieldValues, doc: QuoteDocument |
     // 글 속에 든 여러 줄 칸은 문단을 못 쪼개니 줄바꿈으로 잇는다
     return def.kind === 'longtext' ? splitLines(v).map(escapeHtml).join('<br>') : escapeHtml(v)
   })
+  return fillBlanks(tokenFilled, values)
 }
 
 const EMPTY_SPAN = `<span class="field-empty">${EMPTY_FIELD}</span>`

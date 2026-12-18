@@ -23,7 +23,7 @@ import { CrmError } from '../domain/errors.ts'
 import { contractFileName, contractPaperHtml, type ContractPaperInput } from '../domain/contract-paper.ts'
 import { buildContractDocx } from '../domain/contract-docx.ts'
 import { missingFields } from '../domain/contract-layout.ts'
-import type { FieldValues } from '../domain/contract-fields.ts'
+import { blankLabel, unfilledBlanks, type FieldValues } from '../domain/contract-fields.ts'
 import { findContract, getContractVersion, renderClauses } from './contract.ts'
 import { listParties } from './contract-party.ts'
 import { listAttachments } from './attachment.ts'
@@ -150,7 +150,9 @@ export async function loadContractPaper(db: CrmDb, contractId: string, versionNo
 
 /** 파일로 내보내기 전에 빈칸을 막는다 */
 export function assertExportable(paper: ContractPaperInput): void {
-  const missing = missingFields(paper)
+  // 정해진 칸에 더해 본문 대괄호 칸(I08a)도 센다 — 「[갑배분율]」이 그대로 종이에 남지 않게
+  const blanks = unfilledBlanks(paper.clauses.map((c) => c.html).join('')).map(blankLabel)
+  const missing = [...missingFields(paper), ...blanks]
   if (missing.length > 0) {
     throw new CrmError('VALIDATION_FAILED', CONTRACT_LAYOUT.missing(missing.join(', ')), { field: 'fieldValues', missing })
   }

@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react'
 import NbModal from '@/components/ui/nb/NbModal'
 import NbButton from '@/components/ui/nb/NbButton'
 import ClauseEditor, { type EditableClause } from '@/components/ui/crm/contract/ClauseEditor'
-import { PENDABLE_FIELDS, VALUE_FIELDS } from '@/lib/crm/domain/contract-fields'
+import { PENDABLE_FIELDS, VALUE_FIELDS, blankKey, blankLabel, scanBlanks } from '@/lib/crm/domain/contract-fields'
 import { withSubmitGuard } from '@/lib/forms/submit-guard'
 import { failedTo, progress, ACTION } from '@/lib/terms'
 import { CONTRACT_DOC, CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_SCREEN } from '@/lib/terms/contract-doc'
@@ -24,6 +24,8 @@ interface Props {
   onFailed: (o: Extract<Outcome<unknown>, { ok: false }>) => void
 }
 
+const bodyText = (clauses: readonly { title: string; html: string }[]): string => clauses.map((c) => `${c.title} ${c.html}`).join(' ')
+
 const manualValue = (current: ContractVersionJson, key: string): string =>
   current.fieldValues[key]?.source === 'manual' ? current.fieldValues[key].value : ''
 
@@ -32,15 +34,22 @@ export default function ContractEditModal({ contract, current, onClose, onSaved,
   const [note, setNote] = useState('')
   const [clauses, setClauses] = useState<EditableClause[]>(() => current.body.map((c) => ({ ...c })))
   const [manual, setManual] = useState<Record<string, string>>(
-    () => Object.fromEntries(VALUE_FIELDS.map((f) => [f.key, manualValue(current, f.key)])),
+    () => Object.fromEntries([
+      ...VALUE_FIELDS.map((f) => [f.key, manualValue(current, f.key)]),
+      ...scanBlanks(bodyText(current.body)).map((n) => [blankKey(n), manualValue(current, blankKey(n))]),
+    ]),
   )
+  // 본문 대괄호 칸(I08a) — 고치는 중인 본문에서 다시 센다, 조항에 새로 적은 칸도 바로 칸이 된다
+  const blanks = useMemo(() => scanBlanks(bodyText(clauses)), [clauses])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const changedManual = useMemo(
-    () => Object.fromEntries(Object.entries(manual).filter(([k, v]) => v.trim() !== manualValue(current, k))
+    () => Object.fromEntries(Object.entries(manual)
+      .filter(([k]) => !k.startsWith('blank.') || blanks.some((n) => blankKey(n) === k))
+      .filter(([k, v]) => v.trim() !== manualValue(current, k))
       .map(([k, v]) => [k, v.trim()])),
-    [manual, current],
+    [manual, current, blanks],
   )
   const bodyChanged = JSON.stringify(clauses) !== JSON.stringify(current.body)
 
@@ -135,6 +144,33 @@ export default function ContractEditModal({ contract, current, onClose, onSaved,
               )
             })}
           </div>
+          {blanks.length > 0 && (
+            <div className={styles.fields}>
+              {blanks.map((n) => {
+                const key = blankKey(n)
+                const id = `contract-blank-${n}`
+                return (
+                  <div key={key} className={styles.field}>
+                    <div className={styles.fieldHead}>
+                      <label htmlFor={id} className="label">{blankLabel(n)}</label>
+                      {manual[key] !== CONTRACT_LAYOUT.pending && (
+                        <button
+                          type="button" className={styles.pendBtn} disabled={saving}
+                          onClick={() => setManual((m) => ({ ...m, [key]: CONTRACT_LAYOUT.pending }))}
+                        >
+                          {CONTRACT_LAYOUT.pending}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id={id} className="input-field" value={manual[key] ?? ''}
+                      onChange={(e) => setManual((m) => ({ ...m, [key]: e.target.value }))}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </section>
 
         <section className={styles.section} aria-labelledby="contract-edit-clauses">

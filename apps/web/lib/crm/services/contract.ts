@@ -22,6 +22,7 @@ import { normalizeText } from '../domain/normalize.ts'
 import { contentHash, diffClauses, diffFields, type Clause, type ClauseDiff } from '../domain/contract-body.ts'
 import {
   CONTRACT_FIELDS, autoValuesFrom, mergeFieldValues, fillHtml, fieldByKey, changedAutoFields, changedBlockFields,
+  BLANK_PREFIX, isBlankName, scanBlanks,
   type FieldValues,
 } from '../domain/contract-fields.ts'
 import { PaymentInputError, parsePaymentValue, paymentValue } from '../domain/contract-payment.ts'
@@ -116,6 +117,7 @@ export function checkManualFields(input: unknown): Record<string, string> {
   if (typeof input !== 'object' || Array.isArray(input)) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField('manual'))
   const out: Record<string, string> = {}
   for (const [key, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (key.startsWith(BLANK_PREFIX)) { out[key] = checkedBlank(key, raw); continue }
     const def = fieldByKey(key)
     if (!def || def.kind === 'block' || def.aliasOf !== undefined || key === 'contract.no') throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
     const value = typeof raw === 'string' ? raw.trim() : ''
@@ -125,6 +127,24 @@ export function checkManualFields(input: unknown): Record<string, string> {
     out[key] = def.kind === 'payment' && value !== '' ? checkedPayment(key, value) : value
   }
   return out
+}
+
+/** 대괄호 칸 값 (I08a) — 이름 꼴과 길이만 여기서, 본문에 있는지는 저장할 때 본문과 맞춰 본다 */
+function checkedBlank(key: string, raw: unknown): string {
+  if (!isBlankName(key.slice(BLANK_PREFIX.length))) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  if (value.length > MAX_FIELD_VALUE) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.fieldTooLong(key), { field: key })
+  return value
+}
+
+/** 본문에 없는 대괄호 칸 값은 거절한다 — 지어낸 이름이 계약 입력값에 쌓이지 않게 */
+export function assertBlanksInBody(patch: Record<string, string>, body: readonly Clause[]): void {
+  const names = new Set(scanBlanks(body.map((c) => `${c.title} ${c.html}`).join(' ')))
+  for (const key of Object.keys(patch)) {
+    if (key.startsWith(BLANK_PREFIX) && !names.has(key.slice(BLANK_PREFIX.length))) {
+      throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField(key), { field: key })
+    }
+  }
 }
 
 /** 지급 일정은 검사하고 정리한 글자로 바꿔 담는다 — 같은 일정은 늘 같은 글자가 된다 */
@@ -446,6 +466,7 @@ export async function saveContractVersion(
       where: { contractId: id, versionNo: contract.currentVersionNo }, select: VERSION_SELECT,
     })
     if (!cur) throw new CrmError('NOT_FOUND', CONTRACT_MSG.versionNotFound)
+    assertBlanksInBody(patch, nextBody ?? cur.body)
     const plan = planSave(contract, cur, version, { body: nextBody, patch, title: input.title })
     if (plan.action === 'noop') return { contract, versionNo: cur.versionNo, created: false }
     const { body, fieldValues, hash, title } = plan
