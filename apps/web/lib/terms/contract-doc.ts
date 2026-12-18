@@ -565,7 +565,7 @@ export const CONTRACT_MODULE_MSG = {
 /** 계약에 모듈을 골라 조립 (P0184 I12) */
 export const CONTRACT_ASSEMBLY_MSG = {
   badModuleKeys: '고른 모듈 목록이 올바르지 않습니다.',
-  unknownModules: (keys: string): string => `없거나 꺼진 모듈입니다: ${keys}`,
+  unknownModules: (keys: string): string => `없거나 꺼진 모듈입니다: ${keys}. 쓸 수 있는 모듈은 crm contract-module list 로 볼 수 있습니다.`,
   nothingToAssemble: '들어갈 모듈이 없습니다. 설정의 계약 탭에서 모듈을 만들고 조항을 넣어 주세요.',
   versionNote: (titles: string): string => `모듈 조립: ${titles}`,
 } as const

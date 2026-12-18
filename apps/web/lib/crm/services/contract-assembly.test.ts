@@ -9,7 +9,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { assembleContractModules } from './contract-assembly.ts'
+import { assembleContractModules, leadingIntro } from './contract-assembly.ts'
 import { CrmError } from '../domain/errors.ts'
 import { canConcludeWith, detectDeviations } from '../domain/contract-deviation.ts'
 import { CONTRACT_ASSEMBLY_MSG, CONTRACT_MODULE_MSG } from '../../terms/contract-doc.ts'
@@ -81,6 +81,14 @@ test('2a 초안 글로 조립한 조항은 표준 이탈이라 승인 없이는 
   const deviations = detectDeviations([draftClause], { library: new Map(), template: null })
   assert.deepEqual(deviations.map((d) => d.reason), ['unknown'])
   assert.equal(canConcludeWith(deviations, { versionNo: 2, contentHash: 'h' }, null), false)
+})
+
+test('4 조립은 맨 앞 제목 없는 당사자 소개를 남긴다 (P0190 I04)', () => {
+  const intro = { id: 'c0', title: '', html: '<p>갑: 가 (이하 갑)</p>' }
+  const body = [intro, { id: 'c1', title: '제1조 (목적)', html: '<p>목적</p>' }, { id: 'c2', title: '', html: '<p>중간</p>' }]
+  assert.deepEqual(leadingIntro(body), [intro])
+  assert.deepEqual(leadingIntro(body.slice(1)), [])
+  assert.match(CONTRACT_ASSEMBLY_MSG.unknownModules('x.y'), /crm contract-module list/)
 })
 
 test('3 없거나 꺼진 모듈 키, 모양이 틀린 목록은 거절', async () => {

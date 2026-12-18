@@ -15,7 +15,7 @@
 import type { CrmDb } from '../db/client.ts'
 import { CrmError } from '../domain/errors.ts'
 import { assembleContract, type ClauseText } from '../domain/contract-assemble.ts'
-import type { Clause } from '../domain/contract-body.ts'
+import { stripTags, type Clause } from '../domain/contract-body.ts'
 import {
   conditionHolds, isModuleKind, selectModules, type ContractModule, type ModuleCondition, type ModuleContext,
 } from '../domain/contract-module.ts'
@@ -128,6 +128,19 @@ export async function planAssembly(
   return { selected, clauses, missing, drafts: [...drafts] }
 }
 
+/**
+ * 본문 맨 앞의 제목 없는 조항 — 「갑: … 을: …」 당사자 소개 (P0190 I04).
+ * 모듈에는 이 자리가 없어서 조립 결과로 본문을 갈면 사라졌다. 조립은 조항만 갈고 소개는 그대로 둔다
+ */
+export function leadingIntro(body: readonly Clause[]): Clause[] {
+  const out: Clause[] = []
+  for (const c of body) {
+    if (stripTags(c.title).trim() !== '') break
+    out.push(c)
+  }
+  return out
+}
+
 export async function assembleContractModules(
   db: CrmDb, workspaceId: string, actorId: string | null, id: string, version: number, input: AssemblyInput,
 ): Promise<AssemblyResult> {
@@ -135,7 +148,8 @@ export async function assembleContractModules(
   const contract = await findContract(db, id)
   const current = await getContractVersion(db, id, contract.currentVersionNo)
   const ctx = await contextOf(db, contract, current.fieldValues)
-  const { selected, clauses, missing, drafts } = await planAssembly(db, ctx, chosen)
+  const { selected, clauses: assembled, missing, drafts } = await planAssembly(db, ctx, chosen)
+  const clauses = assembled.length ? [...leadingIntro(current.body), ...assembled] : assembled
   if (selected.length === 0) throw new CrmError('VALIDATION_FAILED', CONTRACT_ASSEMBLY_MSG.nothingToAssemble)
   const plan: AssemblyPlan = {
     modules: selected.map((m) => m.key),
