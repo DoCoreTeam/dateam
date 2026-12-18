@@ -14,6 +14,7 @@ import { CrmError } from '../domain/errors.ts'
 import { normalizeText } from '../domain/normalize.ts'
 import { normalizeClauses, ClauseInputError, type Clause } from '../domain/contract-body.ts'
 import { scanTokens, fieldToken } from '../domain/contract-fields.ts'
+import { toPoliteClauses } from '../domain/contract-polite.ts'
 import { CONTRACT_MSG, CONTRACT_TEMPLATE_KIND_KEYS } from '../../terms/contract-doc.ts'
 
 /** 템플릿 종류 — 용역 제휴 비밀유지 (P0189 I07). 이름은 lib/terms 의 CONTRACT_TEMPLATE_KIND */
@@ -113,6 +114,8 @@ export interface TemplateInput {
   /** 파일로 만든 경우 */
   sourceFileName?: string | null
   sourceAttachmentId?: string | null
+  /** 참이면 작성 중 본문 문장 끝을 「~합니다」 꼴로 바꾼다 (I08b) */
+  polite?: boolean
 }
 
 export async function createContractTemplate(workspaceId: string, actorId: string | null, input: TemplateInput): Promise<ContractTemplateRow> {
@@ -150,7 +153,7 @@ export async function updateContractTemplate(
   workspaceId: string, actorId: string | null, id: string, version: number, input: TemplateInput,
 ): Promise<ContractTemplateRow> {
   return withCrmTx(workspaceId, async (tx) => {
-    const cur = await t(tx).findFirst({ where: { id }, select: { businessTypeKey: true, isDefault: true } })
+    const cur = await t(tx).findFirst({ where: { id }, select: { businessTypeKey: true, isDefault: true, draftBody: true } })
     if (!cur) throw new CrmError('NOT_FOUND', CONTRACT_MSG.templateNotFound)
     const data: Record<string, unknown> = {}
     if (input.name !== undefined) {
@@ -162,6 +165,7 @@ export async function updateContractTemplate(
     if (input.kind !== undefined) data.kind = checkTemplateKind(input.kind)
     if (input.isDefault !== undefined) data.isDefault = Boolean(input.isDefault)
     if (input.draftBody !== undefined) data.draftBody = checkClauses(input.draftBody)
+    if (input.polite === true) data.draftBody = toPoliteClauses(checkClauses(data.draftBody ?? cur.draftBody ?? []))
     const key = (data.businessTypeKey !== undefined ? data.businessTypeKey : cur.businessTypeKey) as string | null
     const willBeDefault = data.isDefault !== undefined ? data.isDefault : cur.isDefault
     if (willBeDefault) await clearDefault(tx, key, id)

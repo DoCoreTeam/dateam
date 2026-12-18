@@ -16,6 +16,7 @@ import FormErrorBanner from '@/components/ui/FormErrorBanner'
 import SettingsCard from '@/components/ui/settings/SettingsCard'
 import { useAskDialog } from '@/components/ui/useAskDialog'
 import ClauseEditor, { type EditableClause } from '@/components/ui/crm/contract/ClauseEditor'
+import { toPoliteClauses } from '@/lib/crm/domain/contract-polite'
 import ContractTemplateFromFile, { resultLines, type FromFileResult } from './ContractTemplateFromFile'
 import { useCanEdit } from '@/lib/crm/ui/can-edit'
 import { useBusinessTypes } from '@/lib/crm/ui/use-business-types'
@@ -271,6 +272,7 @@ export default function ContractTemplatesCard() {
               <input type="checkbox" checked={draft.isDefault} onChange={(e) => setDraft({ ...draft, isDefault: e.target.checked })} />
               <span>{CONTRACT_TEMPLATE.isDefault}</span>
             </label>
+            <NbButton variant="ghost" disabled={busy} onClick={() => setDraft({ ...draft, clauses: toPoliteClauses(draft.clauses) })}>{CONTRACT_TEMPLATE.polite}</NbButton>
             <ClauseEditor clauses={draft.clauses} onChange={(clauses) => setDraft({ ...draft, clauses })} disabled={busy} />
           </div>
         </NbModal>

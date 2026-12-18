@@ -25,6 +25,7 @@ import {
   BLANK_PREFIX, isBlankName, scanBlanks,
   type FieldValues,
 } from '../domain/contract-fields.ts'
+import { toPoliteClauses } from '../domain/contract-polite.ts'
 import { PaymentInputError, parsePaymentValue, paymentValue } from '../domain/contract-payment.ts'
 import { canAmend, canContractFromQuote, canWriteVersion, type ContractVersionKind } from '../domain/contract-status.ts'
 import { DEFAULT_CONTRACT_NO_PATTERN, renderQuoteNo, seqOf, seqPrefix, validateQuoteNoPattern } from '../domain/quote-number.ts'
@@ -442,6 +443,8 @@ export interface SaveContractInput {
   manual?: unknown
   title?: string | null
   note?: string | null
+  /** 참이면 본문 문장 끝을 「~합니다」 꼴로 바꿔 다음 버전으로 남긴다 (I08b) — 웹 단추와 같은 함수 */
+  polite?: boolean
 }
 
 /**
@@ -466,8 +469,9 @@ export async function saveContractVersion(
       where: { contractId: id, versionNo: contract.currentVersionNo }, select: VERSION_SELECT,
     })
     if (!cur) throw new CrmError('NOT_FOUND', CONTRACT_MSG.versionNotFound)
-    assertBlanksInBody(patch, nextBody ?? cur.body)
-    const plan = planSave(contract, cur, version, { body: nextBody, patch, title: input.title })
+    const savedBody = input.polite === true ? toPoliteClauses(nextBody ?? cur.body) : nextBody
+    assertBlanksInBody(patch, savedBody ?? cur.body)
+    const plan = planSave(contract, cur, version, { body: savedBody, patch, title: input.title })
     if (plan.action === 'noop') return { contract, versionNo: cur.versionNo, created: false }
     const { body, fieldValues, hash, title } = plan
 

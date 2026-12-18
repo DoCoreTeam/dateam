@@ -260,6 +260,8 @@ export const CONTRACT_TEMPLATE_KIND: Record<(typeof CONTRACT_TEMPLATE_KIND_KEYS)
 }
 
 export const CONTRACT_TEMPLATE = {
+  /** 본문 문장 끝을 높임 꼴로 바꾸는 단추 (P0189 I08b) */
+  polite: '문장 끝을 「~합니다」로',
   kind: '종류',
   kindNone: '종류 없음',
   cardTitle: '계약서 템플릿',

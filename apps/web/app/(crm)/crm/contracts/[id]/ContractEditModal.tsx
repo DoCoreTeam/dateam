@@ -10,9 +10,10 @@ import NbModal from '@/components/ui/nb/NbModal'
 import NbButton from '@/components/ui/nb/NbButton'
 import ClauseEditor, { type EditableClause } from '@/components/ui/crm/contract/ClauseEditor'
 import { PENDABLE_FIELDS, VALUE_FIELDS, blankKey, blankLabel, scanBlanks } from '@/lib/crm/domain/contract-fields'
+import { toPoliteClauses } from '@/lib/crm/domain/contract-polite'
 import { withSubmitGuard } from '@/lib/forms/submit-guard'
 import { failedTo, progress, ACTION } from '@/lib/terms'
-import { CONTRACT_DOC, CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_SCREEN } from '@/lib/terms/contract-doc'
+import { CONTRACT_DOC, CONTRACT_LAYOUT, CONTRACT_MSG, CONTRACT_SCREEN, CONTRACT_TEMPLATE } from '@/lib/terms/contract-doc'
 import { contractApi, type ContractJson, type ContractVersionJson, type Outcome, type SaveResult } from './contract-api'
 import styles from './contract-modal.module.css'
 
@@ -175,6 +176,7 @@ export default function ContractEditModal({ contract, current, onClose, onSaved,
 
         <section className={styles.section} aria-labelledby="contract-edit-clauses">
           <h3 id="contract-edit-clauses" className={styles.sectionTitle}>{CONTRACT_SCREEN.clausesSection}</h3>
+          <NbButton variant="ghost" disabled={saving} onClick={() => setClauses((cs) => toPoliteClauses(cs))}>{CONTRACT_TEMPLATE.polite}</NbButton>
           <ClauseEditor clauses={clauses} onChange={setClauses} disabled={saving} />
         </section>
 
