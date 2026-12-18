@@ -16,6 +16,11 @@ import { PUBLIC_CANDIDATES } from './font-subset.ts'
 
 /** TTF 안의 글꼴 이름. docx 가 이 이름으로 품은 글꼴을 찾는다 */
 export const CONTRACT_FONT_FAMILY = 'Pretendard'
+/**
+ * 굵은 글꼴의 이름. docx 는 글꼴 하나에 보통 글꼴만 품으므로(라이브러리 한계)
+ * 굵은 TTF 를 다른 이름의 글꼴로 품고 굵은 글은 그 이름으로 쓴다. PDF 도 같은 파일을 쓴다
+ */
+export const CONTRACT_FONT_BOLD_FAMILY = 'Pretendard Bold'
 
 const FILES = {
   regular: ['fonts', 'contract', 'Pretendard-Regular.ttf'],
@@ -27,6 +32,7 @@ const ALWAYS = Array.from({ length: 0x7e - 0x20 + 1 }, (_v, i) => 0x20 + i)
 
 export interface ContractFonts {
   family: string
+  boldFamily: string
   regular: Buffer
   bold: Buffer
 }
@@ -60,8 +66,14 @@ export function codePointsOf(text: string): number[] {
   return [...set].sort((a, b) => a - b)
 }
 
-function subset(buf: Buffer, cps: number[]): Buffer {
+function subset(buf: Buffer, cps: number[], rename?: string): Buffer {
   const font = Font.create(buf, { type: 'ttf', subset: cps, hinting: true })
+  if (rename) {
+    const ttf = font.get()
+    ttf.name = { ...ttf.name, fontFamily: rename, fontSubFamily: 'Regular', fullName: rename, postScriptName: rename.replace(/\s+/g, '-'),
+      uniqueSubFamily: rename, preferredFamily: rename, preferredSubFamily: 'Regular' }
+    font.set(ttf)
+  }
   return Buffer.from(font.write({ type: 'ttf', hinting: true }) as ArrayBuffer)
 }
 
@@ -69,5 +81,8 @@ function subset(buf: Buffer, cps: number[]): Buffer {
 export async function contractFonts(text: string): Promise<ContractFonts> {
   const r = await loadRaw()
   const cps = codePointsOf(text)
-  return { family: CONTRACT_FONT_FAMILY, regular: subset(r.regular, cps), bold: subset(r.bold, cps) }
+  return {
+    family: CONTRACT_FONT_FAMILY, boldFamily: CONTRACT_FONT_BOLD_FAMILY,
+    regular: subset(r.regular, cps), bold: subset(r.bold, cps, CONTRACT_FONT_BOLD_FAMILY),
+  }
 }

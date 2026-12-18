@@ -197,7 +197,7 @@ export const CONTRACT_PAPER = {
   ceo: '대표',
   dateBlank: '년      월      일',
   mark: { seal: '(인)', sign: '(서명)', either: '(서명 또는 인)' } as Record<'seal' | 'sign' | 'either', string>,
-  footer: (contractNo: string, versionNo: number): string => `계약서 번호 ${contractNo} · 버전 ${versionNo}`,
+  footer: (contractNo: string, versionNo: number): string => `계약서 번호 ${contractNo}, 버전 ${versionNo}`,
   fileWord: '계약서',
   fileVersion: (n: number): string => `버전${n}`,
   badFormat: '내려받을 형식을 알 수 없습니다. PDF 나 Word 파일 중에서 골라 주세요.',

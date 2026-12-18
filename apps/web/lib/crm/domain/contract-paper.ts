@@ -11,9 +11,8 @@
  * 쪽 여백 상자의 글은 CSS 문자열이라 cssString 으로 따로 막는다.
  */
 
-import { AlignmentType, Document, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx'
-import { sanitizeClauseHtml, stripTags } from './contract-body.ts'
-import { escapeHtml, type FieldValues } from './contract-fields.ts'
+import { sanitizeClauseHtml } from './contract-body.ts'
+import { escapeHtml } from './contract-fields.ts'
 import { CONTRACT_LAYOUT, CONTRACT_PAPER } from '../../terms/contract-doc.ts'
 import { EXPORT_FONT_STACK } from '../../export/font-subset.ts'
 import {
@@ -22,30 +21,6 @@ import {
 
 export type ContractPaperSignature = ContractLayoutSignature
 export type ContractPaperInput = ContractLayoutInput
-
-const DEFAULT_SIGNATURE: ContractPaperSignature = { partyA: '갑', partyB: '을', mark: 'seal', showCeo: true }
-
-interface Party {
-  label: string
-  name: string
-  address: string
-  ceo: string
-}
-
-const value = (v: FieldValues, key: string): string => v[key]?.value ?? ''
-
-/** 서명란 양측 — 우리(공급자)가 앞, 고객이 뒤 (옛 docx 가 쓴다, I03 에서 모델로 바뀐다) */
-export function signatureParties(input: ContractPaperInput): Party[] {
-  const sig = input.signature ?? DEFAULT_SIGNATURE
-  const v = input.fieldValues
-  return [
-    { label: sig.partyA, name: value(v, 'supplier.name'), address: value(v, 'supplier.address'), ceo: sig.showCeo ? value(v, 'supplier.ceo') : '' },
-    { label: sig.partyB, name: value(v, 'customer.name'), address: value(v, 'customer.address'), ceo: sig.showCeo ? value(v, 'customer.ceo') : '' },
-  ]
-}
-
-export const markLabel = (input: ContractPaperInput): string =>
-  CONTRACT_PAPER.mark[(input.signature ?? DEFAULT_SIGNATURE).mark]
 
 /** 문서 꼬리 — 서명본을 어느 버전과 맞춰 볼지 종이에 남긴다 */
 export const paperFooter = (input: ContractPaperInput): string =>
@@ -128,7 +103,7 @@ const mm = (n: number): string => `${n}mm`
 export function contractPaperCss(family?: string): string {
   const font = family ? `'${family.replace(/[^A-Za-z0-9 ]/g, '')}', ${EXPORT_FONT_STACK}` : EXPORT_FONT_STACK
   return `
-.contract-paper { font-family: ${font}; color: #111; font-size: ${pt(PAGE.bodyPt)}; line-height: ${PAGE.lineHeight}; word-break: keep-all; }
+.contract-paper { font-family: ${font}; color: #111; font-size: ${pt(PAGE.bodyPt)}; line-height: ${PAGE.lineHeight}; word-break: normal; line-break: auto; }
 .contract-paper .paper-head { display: flex; justify-content: space-between; align-items: flex-end; font-size: ${pt(PAGE.smallPt)}; color: #444; margin-bottom: 4mm; }
 .contract-paper .paper-head .logo { height: ${mm(PAGE.logoHeightMm)}; width: auto; }
 .contract-paper .paper-head .draft { margin-right: 3mm; font-weight: 700; }
@@ -195,81 +170,10 @@ export function contractPaperHtml(input: ContractPaperInput, fonts?: PaperFonts)
 }
 
 // ------------------------------------------------------------
-// docx — 조항 글이 종이와 같아야 한다
+// docx — 같은 모델을 contract-docx.ts 가 그린다
 // ------------------------------------------------------------
 
-const ENTITY: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' }
-const decode = (s: string): string =>
-  s.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m) => ENTITY[m] ?? m).replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(Number(n)))
-
-export type DocxBlock =
-  | { type: 'p'; text: string }
-  | { type: 'table'; rows: string[][] }
-
-/**
- * 정리된 조항 HTML 을 문단과 표로 편다.
- *
- * 표를 글로 뭉개지 않는다 — 품목표가 한 줄로 이어 붙으면 금액이 어느 품목 것인지 모른다.
- */
-export function clauseBlocks(html: string): DocxBlock[] {
-  const clean = sanitizeClauseHtml(html)
-  const out: DocxBlock[] = []
-  const parts = clean.split(/(<table[\s\S]*?<\/table>)/i)
-  for (const part of parts) {
-    if (/^<table/i.test(part)) {
-      const rows = [...part.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map((r) =>
-        [...r[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)].map((c) => decode(stripTags(c[1])).trim()))
-      if (rows.length > 0) out.push({ type: 'table', rows })
-      continue
-    }
-    const text = part
-      .replace(/<\s*br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|li|h3|h4|blockquote)>/gi, '\n')
-      .replace(/<li[^>]*>/gi, '- ')
-      .replace(/<[^>]+>/g, '')
-    for (const line of decode(text).split('\n')) {
-      const t = line.trim()
-      if (t) out.push({ type: 'p', text: t })
-    }
-  }
-  return out
-}
-
-function docxTable(rows: string[][]): Table {
-  return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: rows.map((r) => new TableRow({
-      children: r.map((cell) => new TableCell({ children: [new Paragraph({ children: [new TextRun(cell)] })] })),
-    })),
-  })
-}
-
-export function buildContractDocx(input: ContractPaperInput): Document {
-  const children: (Paragraph | Table)[] = [
-    new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: input.title, bold: true, size: 40 })] }),
-    new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: input.contractNo, color: '555555', size: 18 })] }),
-    new Paragraph({ text: '' }),
-  ]
-  for (const cl of input.clauses) {
-    children.push(new Paragraph({ children: [new TextRun({ text: decode(stripTags(cl.title)), bold: true })] }))
-    for (const b of clauseBlocks(cl.html)) {
-      children.push(b.type === 'table' ? docxTable(b.rows) : new Paragraph({ children: [new TextRun(b.text)] }))
-    }
-    children.push(new Paragraph({ text: '' }))
-  }
-  const date = value(input.fieldValues, 'contract.date') || CONTRACT_PAPER.dateBlank
-  children.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun(date)] }))
-  children.push(new Paragraph({ text: '' }))
-  for (const p of signatureParties(input)) {
-    children.push(new Paragraph({ children: [new TextRun({ text: p.label, bold: true })] }))
-    children.push(new Paragraph({ children: [new TextRun(`${CONTRACT_PAPER.name} ${p.name}`)] }))
-    children.push(new Paragraph({ children: [new TextRun(`${CONTRACT_PAPER.address} ${p.address}`)] }))
-    children.push(new Paragraph({ children: [new TextRun(`${CONTRACT_PAPER.ceo} ${p.ceo} ${markLabel(input)}`.replace(/\s+/g, ' '))] }))
-    children.push(new Paragraph({ text: '' }))
-  }
-  children.push(new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: paperFooter(input), color: '777777', size: 16 })] }))
-  return new Document({ sections: [{ children }] })
-}
+export { buildContractDocx, clauseBlocks, type DocxBlock, type DocxFonts } from './contract-docx.ts'
 
 /** 내려받는 파일 이름 — 사람이 읽는 이름. 경로 문자는 뺀다 */
 export function contractFileName(input: Pick<ContractPaperInput, 'contractNo' | 'versionNo'>, ext: 'pdf' | 'docx'): string {
