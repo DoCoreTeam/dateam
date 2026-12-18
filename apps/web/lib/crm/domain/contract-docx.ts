@@ -262,9 +262,11 @@ const headingPara = (text: string, id: 'Heading1' | 'Heading2', bf: string): Par
   return para(text, { style: id, size: pt, bold: true, keepNext: true, spacing: { ...exactLine(pt), before: tw(before), after: tw(after) }, boldFamily: bf })
 }
 
-function sectionChildren(l: ContractLayout, bf: string): (Paragraph | Table)[] {
+function sectionChildren(sections: ContractLayout['sections'], bf: string, newPage = false): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = []
-  for (const s of l.sections) {
+  // 붙임은 서명란 뒤 새 쪽에서 시작한다 (P0190 I05)
+  if (newPage && sections.length) out.push(new Paragraph({ pageBreakBefore: true, spacing: { after: 0 }, children: [] }))
+  for (const s of sections) {
     if (s.level === 1) out.push(headingPara(s.title, 'Heading1', bf))
     if (s.level === 2) out.push(headingPara(s.title, 'Heading2', bf))
     for (const b of clauseBlocks(s.html)) {
@@ -332,7 +334,7 @@ function bodyChildren(l: ContractLayout, bf: string): (Paragraph | Table)[] {
     para(l.preamble, { spacing: { ...exactLine(PAGE.bodyPt), after: tw(4) }, boldFamily: bf }),
     grid([l.partyTable.head, ...l.partyTable.rows], PAGE.partyColsMm, { headRow: true, boldFamily: bf }), gap(4),
     grid(l.summaryTable, [PAGE.summaryHeadMm, CONTENT_MM - PAGE.summaryHeadMm], { headCol: true, boldFamily: bf }), gap(4),
-    ...sectionChildren(l, bf),
+    ...sectionChildren(l.sections, bf),
   ]
   if (l.annexHead) {
     body.push(headingPara(l.annexHead, 'Heading2', bf))
@@ -342,6 +344,7 @@ function bodyChildren(l: ContractLayout, bf: string): (Paragraph | Table)[] {
     para(l.closing, { keepNext: true, keepLines: true, spacing: { ...exactLine(PAGE.bodyPt), before: tw(6), after: tw(1.5) }, boldFamily: bf }),
     para(l.date, { bold: true, alignment: AlignmentType.CENTER, keepNext: true, spacing: { ...exactLine(PAGE.bodyPt), before: tw(6), after: tw(6) }, boldFamily: bf }),
     signerTable(l, bf),
+    ...sectionChildren(l.appendix, bf, true),
   )
   return body
 }

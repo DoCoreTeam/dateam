@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  amountText, buildContractLayout, firstParty, josa, koreanDate, missingFields, sectionLevel, type ContractLayoutInput,
+  amountText, buildContractLayout, contractSubject, firstParty, josa, koreanDate, missingFields, sectionLevel, splitAppendix, type ContractLayoutInput,
 } from './contract-layout.ts'
 import { CONTRACT_LAYOUT } from '../../terms/contract-doc.ts'
 import type { FieldValues } from './contract-fields.ts'
@@ -44,7 +44,7 @@ test('첫 쪽 차례는 전문 당사자 표 요약 표이다', () => {
   assert.deepEqual(l.partyTable.head, ['구분', '상호', '사업자등록번호', '주소', '대표자'])
   assert.equal(l.partyTable.rows.length, 2)
   assert.deepEqual(l.summaryTable.map((r) => r[0]), ['계약명', '계약금액', '계약기간'])
-  assert.match(l.preamble, /^데이터얼라이언스 주식회사\(이하 "갑"이라 합니다\)와 우연컴퍼니\(이하 "을"이라 합니다\)는 「개발 용역 계약서」에 관하여 다음과 같이 계약을 체결합니다\.$/)
+  assert.equal(l.preamble, '갑과 을은 개발 용역에 관하여 다음과 같이 계약을 체결합니다.')
   assert.equal(l.date, '2026년 12월 18일')
 })
 
@@ -93,4 +93,31 @@ test('시스템이 만드는 문장은 합니다 꼴이고 가운뎃점이 없�
   assert.equal((all.match(/한다\./g) ?? []).length, 0)
   assert.equal(all.includes('·'), false)
   assert.match(l.closing, /보관합니다\.$/)
+})
+
+
+test('서두는 「갑과 을은 ○○에 관하여」 꼴이고 이름과 제목을 되풀이하지 않는다 (P0190 I05)', () => {
+  assert.equal(contractSubject('개발용역_계약서(공급사 개발 납품형)'), '개발용역')
+  assert.equal(contractSubject('제휴사업_수익배분_계약서'), '제휴사업 수익배분')
+  assert.equal(contractSubject('계약서'), '')
+  const none = buildContractLayout({ ...input([], FULL), title: '계약서' })
+  assert.equal(none.preamble, '갑과 을은 다음과 같이 계약을 체결합니다.')
+})
+
+test('끝 조항이 붙임이면 서명란 뒤로 뺀다 (P0190 I05)', () => {
+  const l = buildContractLayout(input([
+    { title: '제1조 (목적)', html: '<p>목적</p>' },
+    { title: '붙임 1. 과업 범위', html: '<p>1. 일정</p>' },
+    { title: '붙임 2. 일정과 제출물', html: '<p>2. 제출물</p>' },
+  ], FULL))
+  assert.deepEqual(l.sections.map((s) => s.title), ['제1조 (목적)'])
+  assert.deepEqual(l.appendix.map((s) => s.title), ['붙임 1. 과업 범위', '붙임 2. 일정과 제출물'])
+  assert.deepEqual(splitAppendix([{ level: 2, title: '붙임', html: '' }, { level: 2, title: '제9조 (기타)', html: '' }]).appendix, [])
+})
+
+test('직인은 우리 칸에만, 그림 data URL 만 찍는다 (P0190 I02)', () => {
+  const base = input([], FULL)
+  const l = buildContractLayout({ ...base, seal: 'data:image/png;base64,AAA', selfSide: 'supplier' })
+  assert.deepEqual(l.signers.map((s) => [s.side, s.seal]), [['customer', null], ['supplier', 'data:image/png;base64,AAA']])
+  assert.equal(buildContractLayout({ ...base, seal: 'javascript:x', selfSide: 'supplier' }).signers.every((s) => s.seal === null), true)
 })

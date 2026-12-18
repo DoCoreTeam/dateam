@@ -101,6 +101,8 @@ export interface ContractLayout {
   partyTable: { head: string[]; rows: string[][] }
   summaryTable: string[][]
   sections: LayoutSection[]
+  /** 서명란 뒤에 붙는 끝 조항 — 제목이 「붙임」 「별첨」 「부속서」 로 시작하는 마지막 묶음 (P0190 I05) */
+  appendix: LayoutSection[]
   annexHead: string | null
   annexes: string[]
   closing: string
@@ -217,6 +219,25 @@ function periodText(fv: FieldValues): string {
   return CONTRACT_LAYOUT.period(koreanDate(start), koreanDate(end))
 }
 
+/** 「개발용역_계약서(공급사 개발 납품형)」 → 「개발용역」, 서두의 ○○ 자리 */
+export function contractSubject(title: string): string {
+  return title
+    .replace(/[(（][^()（）]*[)）]\s*$/, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s*(계약서|계약)\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const APPENDIX_TITLE = /^(붙임|별첨|부속서)/
+
+/** 끝에서부터 붙임 조항을 떼어 낸다 — 맺음 문장과 서명란이 그 앞에 서야 붙임 목록의 한 줄처럼 안 읽힌다 */
+export function splitAppendix(sections: readonly LayoutSection[]): { body: LayoutSection[]; appendix: LayoutSection[] } {
+  let i = sections.length
+  while (i > 0 && APPENDIX_TITLE.test(sections[i - 1].title.replace(/\s+/g, ''))) i--
+  return { body: sections.slice(0, i), appendix: sections.slice(i) }
+}
+
 /** 조항 제목으로 장 조를 가른다 */
 export function sectionLevel(title: string): 0 | 1 | 2 {
   const t = title.replace(/\s+/g, '')
@@ -263,8 +284,7 @@ export function buildContractLayout(input: ContractLayoutInput): ContractLayout 
       draft: input.draftDate ? CONTRACT_LAYOUT.draft(input.draftDate) : null,
     },
     footerTitle: input.title,
-    preamble: CONTRACT_LAYOUT.preamble(a.name || a.label, a.label, josa(a.name || a.label, '과', '와'),
-      b.name || b.label, b.label, josa(b.name || b.label, '은', '는'), input.title),
+    preamble: CONTRACT_LAYOUT.preamble(a.label, josa(a.label, '과', '와'), b.label, josa(b.label, '은', '는'), contractSubject(input.title)),
     partyTable: {
       head: [CONTRACT_LAYOUT.colRole, CONTRACT_LAYOUT.colName, CONTRACT_LAYOUT.colBizNo, CONTRACT_LAYOUT.colAddress, CONTRACT_LAYOUT.colCeo],
       rows: signers.map((s) => [s.label, s.name, s.bizNo, s.address, val(fv, `${s.side}.ceo`)]),
@@ -274,10 +294,13 @@ export function buildContractLayout(input: ContractLayoutInput): ContractLayout 
       [CONTRACT_LAYOUT.amount, amountText(fv)],
       [CONTRACT_LAYOUT.period_, periodText(fv)],
     ],
-    sections: input.clauses.map((c) => {
-      const title = stripTags(c.title).trim()
-      return { level: sectionLevel(title), title, html: c.html }
-    }),
+    ...(() => {
+      const { body, appendix } = splitAppendix(input.clauses.map((c) => {
+        const title = stripTags(c.title).trim()
+        return { level: sectionLevel(title), title, html: c.html }
+      }))
+      return { sections: body, appendix }
+    })(),
     annexHead: annexes.length > 0 ? CONTRACT_LAYOUT.annexHead : null,
     annexes,
     closing: CONTRACT_LAYOUT.closing(a.label, josa(a.label, '과', '와'), b.label, josa(b.label, '이', '가')),

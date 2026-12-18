@@ -227,8 +227,11 @@ export const CONTRACT_LAYOUT = {
   period_: '계약기간',
   signedOn: '체결일',
   period: (start: string, end: string): string => `${start} 부터 ${end} 까지`,
-  preamble: (aName: string, aLabel: string, aJosa: string, bName: string, bLabel: string, bJosa: string, title: string): string =>
-    `${aName}(이하 "${aLabel}"이라 합니다)${aJosa} ${bName}(이하 "${bLabel}"이라 합니다)${bJosa} 「${title}」에 관하여 다음과 같이 계약을 체결합니다.`,
+  /** 「갑과 을은 개발 용역에 관하여 …」 — 이름과 제목은 당사자 표와 제목 줄이 이미 말한다 (P0190 I05) */
+  preamble: (aLabel: string, aJosa: string, bLabel: string, bJosa: string, subject: string): string =>
+    subject
+      ? `${aLabel}${aJosa} ${bLabel}${bJosa} ${subject}에 관하여 다음과 같이 계약을 체결합니다.`
+      : `${aLabel}${aJosa} ${bLabel}${bJosa} 다음과 같이 계약을 체결합니다.`,
   closing: (a: string, aJosa: string, b: string, bJosa: string): string =>
     `이 계약을 증명하기 위하여 계약서 2부를 작성하여 ${a}${aJosa} ${b}${bJosa} 기명 날인한 뒤 각각 1부씩 보관합니다.`,
   annexHead: '별첨',

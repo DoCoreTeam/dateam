@@ -50,8 +50,8 @@ const tableHtml = (cls: string, head: string[] | null, rows: string[][], colsMm?
   return `<table class="${cls}">${cols}${th}<tbody>${tr}</tbody></table>`
 }
 
-function sectionsHtml(l: ContractLayout): string {
-  return l.sections.map((s) => {
+function sectionsHtml(sections: ContractLayout['sections']): string {
+  return sections.map((s) => {
     const h = s.level === 1 ? `<h2 class="chapter">${escapeHtml(s.title)}</h2>`
       : s.level === 2 ? `<h3 class="article">${escapeHtml(s.title)}</h3>` : ''
     return `<section class="clause">${h}${sanitizeClauseHtml(s.html)}</section>`
@@ -83,10 +83,11 @@ export function contractPaperInnerHtml(input: ContractPaperInput): string {
     + `<p class="preamble">${escapeHtml(l.preamble)}</p>`
     + tableHtml('parties', l.partyTable.head, l.partyTable.rows, PAGE.partyColsMm)
     + tableHtml('summary', null, l.summaryTable)
-    + sectionsHtml(l)
+    + sectionsHtml(l.sections)
     + annex
     + `<div class="sign-block"><p class="closing">${escapeHtml(l.closing)}</p>`
     + `<p class="date">${escapeHtml(l.date)}</p>${signersHtml(l)}</div>`
+    + (l.appendix.length ? `<div class="appendix">${sectionsHtml(l.appendix)}</div>` : '')
     + `<p class="paper-foot">${escapeHtml(paperFooter(input))}</p>`
     + `</article>`
 }
@@ -118,6 +119,7 @@ export function contractPaperCss(family?: string): string {
 .contract-paper h2.chapter { font-size: ${pt(PAGE.chapterPt)}; margin: 5mm 0 2mm; }
 .contract-paper h3.article { font-size: ${pt(PAGE.articlePt)}; margin: 4mm 0 1.5mm; break-after: avoid; }
 .contract-paper .field-empty { color: #b42318; }
+.contract-paper .appendix { break-before: page; }
 .contract-paper .sign-block { break-inside: avoid; margin-top: 6mm; }
 .contract-paper .date { text-align: center; margin: 6mm 0; font-weight: 700; }
 .contract-paper table.signers, .contract-paper table.signers td { border: 0; }
