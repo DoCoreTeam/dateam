@@ -9,7 +9,7 @@ import { getCrmDb } from '@/lib/crm/db/client'
 import { createAdminClient } from '@/lib/supabase/server'
 import { CrmError } from '@/lib/crm/domain/errors'
 import { draftTemplateFromFile } from '@/lib/crm/services/contract-from-file'
-import { createContractTemplate } from '@/lib/crm/services/contract-template'
+import { checkTemplateKind, createContractTemplate } from '@/lib/crm/services/contract-template'
 import { recordAttachment, storagePath, extensionOf, BUCKET } from '@/lib/crm/services/attachment'
 import { MAX_QUOTE_FILE_BYTES } from '@/lib/crm/services/quote-from-file'
 import { CONTRACT_FROM_FILE } from '@/lib/terms/contract-doc'
@@ -61,6 +61,10 @@ export async function POST(req: NextRequest) {
       throw new CrmError('VALIDATION_FAILED', CONTRACT_FROM_FILE.reject.too_large, { field: 'file' })
     }
 
+    // 종류(SERVICE PARTNERSHIP NDA) — 화면은 양식 칸으로, CLI 는 --kind 쿼리로 준다. 모르는 값은 파일을 읽기 전에 막는다
+    const formKind = form.get('kind')
+    const kind = checkTemplateKind(typeof formKind === 'string' && formKind ? formKind : req.nextUrl.searchParams.get('kind'))
+
     const bytes = new Uint8Array(await file.arrayBuffer())
     const db = getCrmDb(session.workspaceId)
     const draft = await draftTemplateFromFile(db, session.workspaceId, session.memberId, {
@@ -68,7 +72,7 @@ export async function POST(req: NextRequest) {
     })
 
     const template = await createContractTemplate(session.workspaceId, session.memberId, {
-      name: draft.name, draftBody: draft.clauses, sourceFileName: file.name,
+      name: draft.name, kind, draftBody: draft.clauses, sourceFileName: file.name,
     })
 
     /*

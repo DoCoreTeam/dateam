@@ -16,9 +16,22 @@ import { normalizeClauses, ClauseInputError, type Clause } from '../domain/contr
 import { scanTokens, fieldToken } from '../domain/contract-fields.ts'
 import { CONTRACT_MSG } from '../../terms/contract-doc.ts'
 
+/** 템플릿 종류 — 용역 제휴 비밀유지 (P0189 I07). 이름은 lib/terms 의 CONTRACT_TEMPLATE_KIND */
+export const TEMPLATE_KINDS = ['SERVICE', 'PARTNERSHIP', 'NDA'] as const
+export type TemplateKind = (typeof TEMPLATE_KINDS)[number]
+
+/** 빈 값은 종류 없음(null), 모르는 값은 막는다 */
+export function checkTemplateKind(v: unknown): TemplateKind | null {
+  if (v === undefined || v === null || v === '') return null
+  const k = TEMPLATE_KINDS.find((x) => x === v)
+  if (!k) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.badField('kind'), { field: 'kind' })
+  return k
+}
+
 export interface ContractTemplateRow {
   id: string
   name: string
+  kind: TemplateKind | null
   businessTypeKey: string | null
   isDefault: boolean
   position: number
@@ -29,7 +42,7 @@ export interface ContractTemplateRow {
 }
 
 const SELECT = {
-  id: true, name: true, businessTypeKey: true, isDefault: true, position: true,
+  id: true, name: true, kind: true, businessTypeKey: true, isDefault: true, position: true,
   draftBody: true, currentVersionNo: true, version: true, updatedAt: true,
 } as const
 
@@ -92,6 +105,8 @@ export async function defaultTemplateFor(db: CrmDb, businessTypeKey: string | nu
 
 export interface TemplateInput {
   name?: string | null
+  /** 종류 SERVICE(용역) PARTNERSHIP(제휴) NDA(비밀유지), 비우면 없음 */
+  kind?: string | null
   businessTypeKey?: string | null
   isDefault?: boolean
   draftBody?: unknown
@@ -104,13 +119,14 @@ export async function createContractTemplate(workspaceId: string, actorId: strin
   const name = normalizeText(input.name)
   if (!name) throw new CrmError('VALIDATION_FAILED', CONTRACT_MSG.templateNameRequired, { field: 'name' })
   const draftBody = input.draftBody === undefined ? [] : checkClauses(input.draftBody)
+  const kind = checkTemplateKind(input.kind)
   return withCrmTx(workspaceId, async (tx) => {
     const last = await t(tx).findFirst({ orderBy: { position: 'desc' }, select: { position: true } })
     const businessTypeKey = normalizeText(input.businessTypeKey)
     if (input.isDefault) await clearDefault(tx, businessTypeKey)
     const row = await t(tx).create({
       data: {
-        name, businessTypeKey, isDefault: Boolean(input.isDefault), draftBody,
+        name, kind, businessTypeKey, isDefault: Boolean(input.isDefault), draftBody,
         position: (last?.position ?? -1) + 1, createdById: actorId,
       },
       select: SELECT,
@@ -143,6 +159,7 @@ export async function updateContractTemplate(
       data.name = name
     }
     if (input.businessTypeKey !== undefined) data.businessTypeKey = normalizeText(input.businessTypeKey)
+    if (input.kind !== undefined) data.kind = checkTemplateKind(input.kind)
     if (input.isDefault !== undefined) data.isDefault = Boolean(input.isDefault)
     if (input.draftBody !== undefined) data.draftBody = checkClauses(input.draftBody)
     const key = (data.businessTypeKey !== undefined ? data.businessTypeKey : cur.businessTypeKey) as string | null

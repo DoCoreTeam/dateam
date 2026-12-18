@@ -1651,6 +1651,8 @@ model CrmContractTemplate {
   id              String    @id @default(cuid())
   workspaceId     String
   name            String
+  /// 종류 SERVICE(용역) PARTNERSHIP(제휴) NDA(비밀유지), null 이면 없음 (마이그 332)
+  kind            String?
   /// 이 사업 유형에서 기본으로 고르는 템플릿. null 이면 모든 유형
   businessTypeKey String?
   isDefault       Boolean   @default(false)

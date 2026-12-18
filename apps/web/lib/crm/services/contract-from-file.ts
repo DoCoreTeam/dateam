@@ -33,7 +33,7 @@ export const MAX_CONTRACT_SOURCE_CHARS = 40_000
 /** 이보다 짧은 글자를 칸으로 바꾸면 「을」 「원」 같은 조각이 본문 곳곳에서 바뀐다 */
 export const MIN_SUGGESTION_CHARS = 2
 
-const CLAUSE_HEAD = /^\s*제\s*\d+\s*조(?:\s*의\s*\d+)?/
+export const CLAUSE_HEAD = /^\s*제\s*\d+\s*조(?:\s*의\s*\d+)?/
 /** 「제N조」 와 그 뒤 괄호 제목 — 한 줄에 본문까지 붙어 오면 여기까지만 제목이다 */
 const CLAUSE_TITLE = /^\s*(제\s*\d+\s*조(?:\s*의\s*\d+)?)\s*([(（【\[][^)）】\]]{1,40}[)）】\]])?\s*(.*)$/
 /** 문장으로 끝났나 — 괄호 제목이 없는 줄에서 뒤를 본문으로 내릴지 정한다 */
@@ -45,7 +45,7 @@ const SENTENCE_END = /[.。]$|다$/
  * 본문이 비었고, AI로 고치기가 본문에서 그 글을 못 찾아 늘 거절했다.
  * 괄호 제목이 없으면 문장으로 끝날 때만 가른다 — 「제3조 기간」 은 제목 그대로다.
  */
-function splitHead(line: string): { title: string; rest: string } {
+export function splitHead(line: string): { title: string; rest: string } {
   const m = CLAUSE_TITLE.exec(line)
   if (!m) return { title: line, rest: '' }
   const [, , paren, rest] = m
@@ -105,7 +105,7 @@ export function splitClauses(text: string): Clause[] {
 }
 
 /** 날인부 첫 줄 — 띄어쓰기를 걷어 내고 본다(PDF 는 「이상과 같 이」 처럼 글자 사이가 벌어져 온다) */
-const SIGN_START = /이상과같이|위와같이|증명하기위하여|기명날인|서명또는날인|서명날인/
+export const SIGN_START = /이상과같이|위와같이|증명하기위하여|기명날인|서명또는날인|서명날인/
 
 /**
  * 날인부를 마지막 조항에서 뗀다.
@@ -408,7 +408,7 @@ export function nameFromFile(fileName: string): string {
 }
 
 /** 파일을 읽어 조항 글을 얻는다. 글자가 없으면 이유를 말하고 멈춘다 */
-async function readContractText(input: ContractFileInput): Promise<{ text: string; truncated: boolean; kind: DetectedKind }> {
+async function readContractText(input: ContractFileInput): Promise<{ text: string; truncated: boolean; kind: DetectedKind; clauses?: Clause[] }> {
   const check = checkQuoteFile(input)
   if (!check.ok) {
     throw new CrmError('VALIDATION_FAILED', CONTRACT_FROM_FILE.reject[check.reason], {
@@ -429,7 +429,10 @@ async function readContractText(input: ContractFileInput): Promise<{ text: strin
   if (read.text.trim().length === 0) {
     throw new CrmError('VALIDATION_FAILED', CONTRACT_FROM_FILE.noText, { field: 'file' })
   }
-  return { text: read.text, truncated: read.truncated, kind: check.kind }
+  // docx 는 서식째 조항으로 읽는다 (P0189 I07) — 그 밖의 형식은 글 경로 그대로
+  const { isDocx, docxClauses } = await import('./contract-docx-import.ts')
+  const clauses = isDocx(check.kind, input.fileName) ? await docxClauses(input.bytes) : undefined
+  return { text: read.text, truncated: read.truncated, kind: check.kind, clauses }
 }
 
 /** AI 에 보낼 글 — 조항 번호를 붙여 어느 조항의 글자인지 말할 수 있게 한다 */
@@ -445,10 +448,11 @@ export type Suggest = (clauses: Clause[]) => Promise<{ suggestions: Suggestion[]
  * 읽은 글 → 템플릿 초안. 조항은 코드가 나누고, 칸은 `suggest` 가 짚은 것 가운데 검사를 지난 것만 넣는다.
  */
 export async function buildDraft(
-  read: { fileName: string; text: string; truncated: boolean; kind?: DetectedKind }, suggest: Suggest,
+  read: { fileName: string; text: string; truncated: boolean; kind?: DetectedKind; clauses?: Clause[] }, suggest: Suggest,
   known: KnownSupplier | null = null,
 ): Promise<ContractFileDraft> {
-  const { clauses: base, scrubbed } = scrubRrn(splitClauses(read.text))
+  const parsed = read.clauses && read.clauses.length > 0 ? read.clauses : splitClauses(read.text)
+  const { clauses: base, scrubbed } = scrubRrn(parsed)
   const name = nameFromFile(read.fileName)
   const sourceMime = read.kind ? sourceMimeOf(read.kind, read.fileName) : null
   try {
@@ -478,9 +482,9 @@ export async function buildDraft(
 export async function draftTemplateFromFile(
   db: CrmDb, workspaceId: string, actorId: string | null, input: ContractFileInput, adapter?: AiAdapter,
 ): Promise<ContractFileDraft> {
-  const { text, truncated, kind } = await readContractText(input)
+  const { text, truncated, kind, clauses } = await readContractText(input)
   const known = await readQuoteSupplier(db)
-  return buildDraft({ fileName: input.fileName, text, truncated, kind }, async (base) => {
+  return buildDraft({ fileName: input.fileName, text, truncated, kind, clauses }, async (base) => {
     const chosen = adapter ?? await adapterFromSetting(db, { actorId })
     const { output, runId } = await runAi<SuggestionDoc>({
       actorId, db, workspaceId, kind: 'QUICK_CREATE',
