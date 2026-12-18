@@ -16,7 +16,7 @@ import { escapeHtml } from './contract-fields.ts'
 import { CONTRACT_LAYOUT, CONTRACT_PAPER } from '../../terms/contract-doc.ts'
 import { EXPORT_FONT_STACK } from '../../export/font-subset.ts'
 import {
-  PAGE, PAGE_WORD, buildContractLayout, type ContractLayout, type ContractLayoutInput, type ContractLayoutSignature,
+  OUTLINE_INDENT, PAGE, PAGE_WORD, buildContractLayout, outlineLevel, type ContractLayout, type ContractLayoutInput, type ContractLayoutSignature,
 } from './contract-layout.ts'
 
 export type ContractPaperSignature = ContractLayoutSignature
@@ -50,11 +50,19 @@ const tableHtml = (cls: string, head: string[] | null, rows: string[][], colsMm?
   return `<table class="${cls}">${cols}${th}<tbody>${tr}</tbody></table>`
 }
 
+/** 항 호 문단에 들여쓰기 class 를 단다 — 거름망을 지난 뒤라 class 는 여기서만 붙는다 (P0190 I05a) */
+export function outlineClasses(html: string): string {
+  return html.replace(/<p>([\s\S]*?)<\/p>/g, (all, inner: string) => {
+    const level = outlineLevel(inner.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' '))
+    return level ? `<p class="${level}">${inner}</p>` : all
+  })
+}
+
 function sectionsHtml(sections: ContractLayout['sections']): string {
   return sections.map((s) => {
     const h = s.level === 1 ? `<h2 class="chapter">${escapeHtml(s.title)}</h2>`
       : s.level === 2 ? `<h3 class="article">${escapeHtml(s.title)}</h3>` : ''
-    return `<section class="clause">${h}${sanitizeClauseHtml(s.html)}</section>`
+    return `<section class="clause">${h}${outlineClasses(sanitizeClauseHtml(s.html))}</section>`
   }).join('')
 }
 
@@ -112,6 +120,8 @@ export function contractPaperCss(family?: string): string {
 .contract-paper h1 { font-size: ${pt(PAGE.titlePt)}; text-align: center; margin: 0 0 6mm; }
 .contract-paper .preamble { margin: 0 0 4mm; }
 .contract-paper p { margin: 0 0 1.5mm; }
+.contract-paper p.hang { padding-left: ${pt(OUTLINE_INDENT.hang.leftPt)}; text-indent: ${pt(OUTLINE_INDENT.hang.firstLinePt)}; }
+.contract-paper p.ho { padding-left: ${pt(OUTLINE_INDENT.ho.leftPt)}; text-indent: ${pt(OUTLINE_INDENT.ho.firstLinePt)}; }
 .contract-paper table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 0 0 4mm; font-size: ${pt(PAGE.tablePt)}; }
 .contract-paper th, .contract-paper td { border: 0.75pt solid #666; padding: 1.2mm 2mm; text-align: left; vertical-align: top; }
 .contract-paper thead th, .contract-paper .summary th { background: #f2f2f2; font-weight: 700; }

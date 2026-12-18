@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { inflateRawSync } from 'node:zlib'
 import { Packer } from 'docx'
-import { buildContractDocx, clauseBlocks, imageSize } from './contract-docx.ts'
+import { blockIndent, buildContractDocx, clauseBlocks, imageSize } from './contract-docx.ts'
 import { PAGE } from './contract-layout.ts'
 import { contractFonts } from '../../export/contract-font.ts'
 import type { ContractPaperInput } from './contract-paper.ts'
@@ -127,4 +127,10 @@ test('조항의 굵은 글과 목록 표지가 남는다', () => {
 test('로고 픽셀 크기를 읽는다', () => {
   assert.deepEqual(imageSize(Buffer.from(PNG.split(',')[1], 'base64')), { width: 1, height: 1 })
   assert.equal(imageSize(Buffer.from('nope')), null)
+})
+
+test('항은 34pt 내어쓰기 17pt, 호는 56pt 내어쓰기 16pt 로 docx 문단에 든다 (P0190 I05a)', () => {
+  assert.deepEqual(blockIndent('① 첫째 항', false), { left: 680, hanging: 340 })
+  assert.deepEqual(blockIndent('1. 첫째 호', true), { left: 1120, hanging: 320 })
+  assert.equal(blockIndent('그냥 문단', false), undefined)
 })

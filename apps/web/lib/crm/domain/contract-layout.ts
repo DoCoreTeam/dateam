@@ -238,6 +238,25 @@ export function splitAppendix(sections: readonly LayoutSection[]): { body: Layou
   return { body: sections.slice(0, i), appendix: sections.slice(i) }
 }
 
+/**
+ * 항과 호의 들여쓰기 (P0190 I05a) — 사용자 지시 2026-12-19 8번.
+ * 양식의 style class 는 저장 거름망이 지우므로 문단 첫 글자로 가른다.
+ * 항은 동그라미 숫자로, 호는 「1. 」 꼴로 시작한다. 내어쓰기라 둘째 줄이 글자 자리에 맞춰 이어진다
+ */
+export const OUTLINE_INDENT = {
+  hang: { leftPt: 34, firstLinePt: -17 },
+  ho: { leftPt: 56, firstLinePt: -16 },
+} as const
+export type OutlineLevel = keyof typeof OUTLINE_INDENT
+
+/** \s 가 nbsp 와 전각 공백도 잡는다 */
+export function outlineLevel(text: string): OutlineLevel | null {
+  const t = text.replace(/^\s+/, '')
+  if (/^[①-⑳㉑-㉟㊱-㊿]/.test(t)) return 'hang'
+  if (/^\d{1,2}\.\s/.test(t)) return 'ho'
+  return null
+}
+
 /** 조항 제목으로 장 조를 가른다 */
 export function sectionLevel(title: string): 0 | 1 | 2 {
   const t = title.replace(/\s+/g, '')

@@ -14,7 +14,7 @@ import { Packer } from 'docx'
 
 import {
   buildContractDocx, clauseBlocks, contractFileName, contractPaperHtml, contractPaperInnerHtml,
-  CONTRACT_PAPER_CSS, cssString, type ContractPaperInput,
+  CONTRACT_PAPER_CSS, outlineClasses, cssString, type ContractPaperInput,
 } from './contract-paper.ts'
 import { PAGE } from './contract-layout.ts'
 import { stripTags } from './contract-body.ts'
@@ -250,4 +250,15 @@ test('계약서 내보내기 경로는 배포본에 크로미움과 계약서 �
   const cfg = readFileSync(join(ROOT, 'next.config.js'), 'utf8')
   assert.match(cfg, /'\/api\/crm\/contracts\/\[id\]\/export': \[\.\.\.SERVERLESS_CHROMIUM, \.\.\.KOREAN_FONT, \.\.\.CONTRACT_FONT\]/)
   assert.match(cfg, /\.\/public\/fonts\/contract\/\*\.ttf/)
+})
+
+test('항 호 문단에 들여쓰기 class 와 CSS 가 붙는다 (P0190 I05a)', () => {
+  assert.equal(outlineClasses('<p>① 항</p><p>1. 호</p><p>글</p>'), '<p class="hang">① 항</p><p class="ho">1. 호</p><p>글</p>')
+  const html = contractPaperInnerHtml({
+    contractNo: 'CT-1', title: '시험 계약서', versionNo: 1, fieldValues: {}, signature: null,
+    clauses: [{ id: 'a', title: '제1조 (목적)', html: '<p>① 첫째</p><p>1. 둘째</p>' }],
+  })
+  assert.match(html, /<p class="hang">① 첫째<\/p><p class="ho">1\. 둘째<\/p>/)
+  assert.match(CONTRACT_PAPER_CSS, /p\.hang \{ padding-left: 34pt; text-indent: -17pt; \}/)
+  assert.match(CONTRACT_PAPER_CSS, /p\.ho \{ padding-left: 56pt; text-indent: -16pt; \}/)
 })

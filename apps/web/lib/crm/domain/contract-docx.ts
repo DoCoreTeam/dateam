@@ -16,7 +16,7 @@ import {
 } from 'docx'
 import { sanitizeClauseHtml, stripTags } from './contract-body.ts'
 import { CONTRACT_LAYOUT, CONTRACT_PAPER } from '../../terms/contract-doc.ts'
-import { PAGE, PAGE_WORD, buildContractLayout, type ContractLayout, type ContractLayoutInput } from './contract-layout.ts'
+import { OUTLINE_INDENT, PAGE, PAGE_WORD, buildContractLayout, outlineLevel, type ContractLayout, type ContractLayoutInput } from './contract-layout.ts'
 
 /** docx 에 품을 글꼴 — PDF 와 같은 조각 */
 export interface DocxFonts {
@@ -262,6 +262,13 @@ const headingPara = (text: string, id: 'Heading1' | 'Heading2', bf: string): Par
   return para(text, { style: id, size: pt, bold: true, keepNext: true, spacing: { ...exactLine(pt), before: tw(before), after: tw(after) }, boldFamily: bf })
 }
 
+/** 항 호는 내어쓰기, 목록 줄은 5mm (P0190 I05a). docx 들여쓰기 단위는 twip(1pt = 20) */
+export function blockIndent(text: string, listItem: boolean): { left: number; hanging?: number } | undefined {
+  const level = outlineLevel(text)
+  if (level) return { left: OUTLINE_INDENT[level].leftPt * 20, hanging: -OUTLINE_INDENT[level].firstLinePt * 20 }
+  return listItem ? { left: tw(5) } : undefined
+}
+
 function sectionChildren(sections: ContractLayout['sections'], bf: string, newPage = false): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = []
   // 붙임은 서명란 뒤 새 쪽에서 시작한다 (P0190 I05)
@@ -273,7 +280,7 @@ function sectionChildren(sections: ContractLayout['sections'], bf: string, newPa
       if (b.type === 'table') {
         out.push(grid(b.rows, evenCols(Math.max(...b.rows.map((r) => r.length))), { headRow: true, boldFamily: bf }), gap(4))
       } else {
-        out.push(para(b.runs, { indent: b.indent ? { left: tw(5) } : undefined, boldFamily: bf }))
+        out.push(para(b.runs, { indent: blockIndent(b.text, b.indent), boldFamily: bf }))
       }
     }
   }

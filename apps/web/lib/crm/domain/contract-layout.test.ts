@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  amountText, buildContractLayout, contractSubject, firstParty, josa, koreanDate, missingFields, sectionLevel, splitAppendix, type ContractLayoutInput,
+  amountText, buildContractLayout, contractSubject, firstParty, outlineLevel, OUTLINE_INDENT, josa, koreanDate, missingFields, sectionLevel, splitAppendix, type ContractLayoutInput,
 } from './contract-layout.ts'
 import { CONTRACT_LAYOUT } from '../../terms/contract-doc.ts'
 import type { FieldValues } from './contract-fields.ts'
@@ -120,4 +120,14 @@ test('직인은 우리 칸에만, 그림 data URL 만 찍는다 (P0190 I02)', ()
   const l = buildContractLayout({ ...base, seal: 'data:image/png;base64,AAA', selfSide: 'supplier' })
   assert.deepEqual(l.signers.map((s) => [s.side, s.seal]), [['customer', null], ['supplier', 'data:image/png;base64,AAA']])
   assert.equal(buildContractLayout({ ...base, seal: 'javascript:x', selfSide: 'supplier' }).signers.every((s) => s.seal === null), true)
+})
+
+test('항은 동그라미 숫자, 호는 「1. 」 꼴로 가른다 (P0190 I05a)', () => {
+  assert.equal(outlineLevel('① 을은 납품합니다.'), 'hang')
+  assert.equal(outlineLevel('\xa0⑫ 열두째'), 'hang')
+  assert.equal(outlineLevel('1. 과업 범위'), 'ho')
+  assert.equal(outlineLevel('12. 열두째 호'), 'ho')
+  assert.equal(outlineLevel('2026. 12. 19 에'), null)
+  assert.equal(outlineLevel('제1조 목적'), null)
+  assert.deepEqual(OUTLINE_INDENT, { hang: { leftPt: 34, firstLinePt: -17 }, ho: { leftPt: 56, firstLinePt: -16 } })
 })
