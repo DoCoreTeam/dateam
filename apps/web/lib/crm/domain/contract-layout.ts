@@ -1,0 +1,273 @@
+/**
+ * 계약서 종이 모델 — PDF 와 docx 가 이 한 벌에서 그린다 (P0189 I01)
+ *
+ * **왜 한 벌인가 (사용자 지적 2026-12-18):** PDF 는 고딕 2쪽, docx 는 명조 3쪽으로 나왔다.
+ * 두 렌더러가 각자 차례와 글꼴과 여백을 정하니 같은 계약서가 두 모양이었다.
+ * 그래서 쪽 크기 여백 글 크기, 첫 쪽 차례, 당사자 차례, 서명란을 여기서 한 번 정하고
+ * 렌더러는 그리기만 한다.
+ *
+ * 값은 원문 그대로 든다. escape 는 그리는 쪽이 자기 형식에 맞게 한다 (HTML, CSS 문자열, docx).
+ */
+
+import { stripTags, type Clause } from './contract-body.ts'
+import type { FieldValues } from './contract-fields.ts'
+import { CONTRACT_LAYOUT, CONTRACT_PAPER } from '../../terms/contract-doc.ts'
+import { hangulAmount } from '../../terms/quote.ts'
+
+/** 종이 규격. PDF 의 @page 와 docx 의 sectPr 가 같은 값을 읽는다 */
+export const PAGE = {
+  widthMm: 210,
+  heightMm: 297,
+  marginTopMm: 28,
+  marginBottomMm: 24,
+  marginLeftMm: 22,
+  marginRightMm: 22,
+  /** 머리말 바닥글이 종이 끝에서 떨어진 거리 */
+  headerMm: 10,
+  footerMm: 10,
+  bodyPt: 10.5,
+  /** 줄 간격 배수 */
+  lineHeight: 1.6,
+  titlePt: 18,
+  chapterPt: 12.5,
+  articlePt: 11,
+  tablePt: 9.5,
+  smallPt: 8.5,
+  /** 머리말 로고 높이 */
+  logoHeightMm: 9,
+} as const
+
+export type PartySide = 'customer' | 'supplier'
+
+export interface ContractLayoutSignature {
+  partyA: string
+  partyB: string
+  mark: 'seal' | 'sign' | 'either'
+  showCeo: boolean
+}
+
+export interface ContractLayoutInput {
+  contractNo: string
+  title: string
+  versionNo: number
+  clauses: readonly Clause[]
+  fieldValues: FieldValues
+  signature: ContractLayoutSignature | null
+  /** 시스템에 저장된 회사 로고 원본 (data:image/...), 없으면 빈 값 */
+  logo?: string
+  /** 작성 중이면 그 버전을 만든 날(YYYY-MM-DD), 체결 뒤에는 null */
+  draftDate?: string | null
+  /** 별첨 이름, 차례대로 */
+  annexes?: readonly string[]
+}
+
+export interface LayoutSigner {
+  label: string
+  side: PartySide
+  name: string
+  bizNo: string
+  address: string
+  ceo: string
+}
+
+export interface LayoutSection {
+  /** 1 장, 2 조, 0 제목 없는 글 */
+  level: 0 | 1 | 2
+  title: string
+  html: string
+}
+
+export interface ContractLayout {
+  contractNo: string
+  title: string
+  header: { logo: string | null; contractNo: string; draft: string | null }
+  footerTitle: string
+  preamble: string
+  partyTable: { head: string[]; rows: string[][] }
+  summaryTable: string[][]
+  sections: LayoutSection[]
+  annexHead: string | null
+  annexes: string[]
+  closing: string
+  date: string
+  signers: LayoutSigner[]
+  markLabel: string
+  sealLabel: string
+  ganinLabel: string
+}
+
+const DEFAULT_SIGNATURE: ContractLayoutSignature = { partyA: '갑', partyB: '을', mark: 'seal', showCeo: true }
+
+const val = (v: FieldValues, key: string): string => (v[key]?.value ?? '').trim()
+
+/** 받침이 있으면 앞 말, 없으면 뒤 말 (과/와, 은/는) */
+export function josa(word: string, withFinal: string, withoutFinal: string): string {
+  const last = word.trim().slice(-1)
+  const code = last.charCodeAt(0) - 0xac00
+  if (code < 0 || code > 11171) return withoutFinal
+  return code % 28 === 0 ? withoutFinal : withFinal
+}
+
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * 본문이 누구를 갑이라 부르는가.
+ *
+ * 1 「갑: 이름」, 「이름(이하 갑)」, 「이름 [甲]」 처럼 이름 곁에 갑 표시가 있으면 그쪽이 갑이다
+ * 2 없으면 본문에 먼저 나온 쪽이 갑이다 (「A(이하 갑)와 B(이하 을)는」 이 관례다)
+ * 3 둘 다 못 찾으면 칸 체계의 약속(갑 = 고객)을 따른다
+ */
+export function firstParty(clauses: readonly Clause[], fv: FieldValues): PartySide {
+  const text = clauses.map((c) => `${stripTags(c.title)} ${stripTags(c.html.replace(/<\/(p|li|tr|div)>/gi, '\n'))}`).join('\n')
+  const names: Record<PartySide, string> = { customer: val(fv, 'customer.name'), supplier: val(fv, 'supplier.name') }
+  const marked = (name: string): boolean => {
+    if (!name) return false
+    const n = escapeRe(name)
+    return new RegExp(`[갑甲]\\s*[:：]\\s*${n}`).test(text)
+      || new RegExp(`${n}[^갑을甲乙\\n]{0,6}?[(（]\\s*이하[^가-힣甲乙]{0,4}[갑甲]`).test(text)
+      || new RegExp(`${n}[^갑을甲乙]{0,12}?[\\[(（]\\s*[갑甲]\\s*[\\])）]`).test(text)
+  }
+  const sides: PartySide[] = ['customer', 'supplier']
+  const byMark = sides.filter((s) => marked(names[s]))
+  if (byMark.length === 1) return byMark[0]
+  const pos = (s: PartySide): number => (names[s] ? text.indexOf(names[s]) : -1)
+  const c = pos('customer')
+  const s = pos('supplier')
+  if (c >= 0 && (s < 0 || c <= s)) return 'customer'
+  if (s >= 0) return 'supplier'
+  return 'customer'
+}
+
+function signerOf(side: PartySide, label: string, fv: FieldValues, showCeo: boolean): LayoutSigner {
+  return {
+    label, side,
+    name: val(fv, `${side}.name`),
+    bizNo: val(fv, `${side}.bizNo`),
+    address: val(fv, `${side}.address`),
+    ceo: showCeo ? val(fv, `${side}.ceo`) : '',
+  }
+}
+
+/** 갑 을 차례의 두 당사자 */
+export function orderedSigners(input: ContractLayoutInput): LayoutSigner[] {
+  const sig = input.signature ?? DEFAULT_SIGNATURE
+  const first = firstParty(input.clauses, input.fieldValues)
+  const second: PartySide = first === 'customer' ? 'supplier' : 'customer'
+  return [
+    signerOf(first, sig.partyA, input.fieldValues, sig.showCeo),
+    signerOf(second, sig.partyB, input.fieldValues, sig.showCeo),
+  ]
+}
+
+/** 「협의 후 기재」 인가 — 빈칸이 아니라 상대 회신을 기다리는 칸이다 */
+export const isPending = (value: string): boolean => value.trim() === CONTRACT_LAYOUT.pending
+
+/** 계약금액 값 — 계약 칸이 먼저, 없으면 견적 합계 */
+export function amountValue(fv: FieldValues): { value: string; vat: string } {
+  const own = val(fv, 'contract.amount')
+  if (own) return { value: own, vat: val(fv, 'contract.vat') }
+  const quote = val(fv, 'quote.total')
+  return { value: quote, vat: quote ? (val(fv, 'contract.vat') || CONTRACT_LAYOUT.vatIncluded) : '' }
+}
+
+/** 「금 일억원정(₩100,000,000) 부가세 포함」 */
+export function amountText(fv: FieldValues): string {
+  const { value, vat } = amountValue(fv)
+  if (!value || isPending(value)) return value
+  const foreign = /[$€£¥]|USD|EUR|JPY/i.test(value)
+  const digits = value.replace(/[^\d]/g, '')
+  const base = !foreign && digits !== '' && !/[.]\d/.test(value)
+    ? `${hangulAmount(digits, 'KRW')}(₩${BigInt(digits).toLocaleString('en-US')})`
+    : value
+  return vat ? `${base} ${vat}` : base
+}
+
+/** YYYY-MM-DD 를 「2026년 12월 18일」 로, 못 읽으면 그대로 */
+export function koreanDate(value: string): string {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(value.trim())
+  if (!m) return value.trim()
+  return `${m[1]}년 ${Number(m[2])}월 ${Number(m[3])}일`
+}
+
+function periodText(fv: FieldValues): string {
+  const start = val(fv, 'contract.start') || val(fv, 'quote.start')
+  const end = val(fv, 'contract.end') || val(fv, 'quote.end')
+  if (isPending(start) || isPending(end)) return CONTRACT_LAYOUT.pending
+  if (!start && !end) return ''
+  return CONTRACT_LAYOUT.period(koreanDate(start), koreanDate(end))
+}
+
+/** 조항 제목으로 장 조를 가른다 */
+export function sectionLevel(title: string): 0 | 1 | 2 {
+  const t = title.replace(/\s+/g, '')
+  if (t === '') return 0
+  if (/^제\d+장/.test(t)) return 1
+  return 2
+}
+
+/** 내보내기 전에 채워야 하는 일곱 칸 (당사자 넷은 갑 을 각각) — 빠진 칸 이름 목록 */
+export function missingFields(input: ContractLayoutInput): string[] {
+  const fv = input.fieldValues
+  const out: string[] = []
+  const blank = (v: string): boolean => v.trim() === ''
+  for (const s of orderedSigners({ ...input, signature: { ...(input.signature ?? DEFAULT_SIGNATURE), showCeo: true } })) {
+    const cols: [string, string][] = [
+      [CONTRACT_LAYOUT.colName, s.name], [CONTRACT_LAYOUT.colBizNo, s.bizNo],
+      [CONTRACT_LAYOUT.colAddress, s.address], [CONTRACT_LAYOUT.colCeo, s.ceo],
+    ]
+    for (const [label, v] of cols) if (blank(v)) out.push(`${s.label} ${label}`)
+  }
+  if (blank(amountValue(fv).value)) out.push(CONTRACT_LAYOUT.amount)
+  const start = val(fv, 'contract.start') || val(fv, 'quote.start')
+  const end = val(fv, 'contract.end') || val(fv, 'quote.end')
+  if (blank(start) || blank(end)) out.push(CONTRACT_LAYOUT.period_)
+  if (blank(val(fv, 'contract.date'))) out.push(CONTRACT_LAYOUT.signedOn)
+  return out
+}
+
+/** 종이 모델 한 벌 */
+export function buildContractLayout(input: ContractLayoutInput): ContractLayout {
+  const fv = input.fieldValues
+  const sig = input.signature ?? DEFAULT_SIGNATURE
+  const signers = orderedSigners(input)
+  const [a, b] = signers
+  const logo = input.logo && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(input.logo) ? input.logo : null
+  const annexes = (input.annexes ?? []).map((n, i) => CONTRACT_LAYOUT.annexLine(i + 1, n))
+  const dateRaw = val(fv, 'contract.date')
+  return {
+    contractNo: input.contractNo,
+    title: input.title,
+    header: {
+      logo,
+      contractNo: input.contractNo,
+      draft: input.draftDate ? CONTRACT_LAYOUT.draft(input.draftDate) : null,
+    },
+    footerTitle: input.title,
+    preamble: CONTRACT_LAYOUT.preamble(a.name || a.label, a.label, josa(a.name || a.label, '과', '와'),
+      b.name || b.label, b.label, josa(b.name || b.label, '은', '는'), input.title),
+    partyTable: {
+      head: [CONTRACT_LAYOUT.colRole, CONTRACT_LAYOUT.colName, CONTRACT_LAYOUT.colBizNo, CONTRACT_LAYOUT.colAddress, CONTRACT_LAYOUT.colCeo],
+      rows: signers.map((s) => [s.label, s.name, s.bizNo, s.address, val(fv, `${s.side}.ceo`)]),
+    },
+    summaryTable: [
+      [CONTRACT_LAYOUT.contractName, input.title],
+      [CONTRACT_LAYOUT.amount, amountText(fv)],
+      [CONTRACT_LAYOUT.period_, periodText(fv)],
+    ],
+    sections: input.clauses.map((c) => {
+      const title = stripTags(c.title).trim()
+      return { level: sectionLevel(title), title, html: c.html }
+    }),
+    annexHead: annexes.length > 0 ? CONTRACT_LAYOUT.annexHead : null,
+    annexes,
+    closing: CONTRACT_LAYOUT.closing(a.label, josa(a.label, '과', '와'), b.label, josa(b.label, '이', '가')),
+    date: dateRaw ? (isPending(dateRaw) ? dateRaw : koreanDate(dateRaw)) : CONTRACT_PAPER.dateBlank,
+    signers,
+    markLabel: CONTRACT_PAPER.mark[sig.mark],
+    sealLabel: CONTRACT_LAYOUT.seal,
+    ganinLabel: CONTRACT_LAYOUT.ganin,
+  }
+}
+
+/** 바닥글 쪽 표시 — 렌더러가 N 과 M 을 자기 방식(CSS 카운터, Word 필드)으로 채운다 */
+export const PAGE_WORD = CONTRACT_LAYOUT.pageWord

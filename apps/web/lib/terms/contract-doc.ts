@@ -204,6 +204,41 @@ export const CONTRACT_PAPER = {
   renderFailed: 'PDF 를 만들지 못했습니다. 잠시 후 다시 시도하거나 Word 파일로 내려받아 주세요.',
 } as const
 
+/**
+ * 계약서 종이 모델이 만드는 문장과 이름 (P0189 I01)
+ *
+ * 시스템이 만드는 문장은 「~합니다」 꼴이다 (사용자 지시 2026-12-18 7번).
+ * 가운뎃점을 쓰지 않는다 (5번).
+ */
+export const CONTRACT_LAYOUT = {
+  pending: '협의 후 기재',
+  vatIncluded: '부가세 포함',
+  vatExcluded: '부가세 별도',
+  colRole: '구분',
+  colName: '상호',
+  colBizNo: '사업자등록번호',
+  colAddress: '주소',
+  colCeo: '대표자',
+  contractName: '계약명',
+  amount: '계약금액',
+  period_: '계약기간',
+  signedOn: '체결일',
+  period: (start: string, end: string): string => `${start} 부터 ${end} 까지`,
+  preamble: (aName: string, aLabel: string, aJosa: string, bName: string, bLabel: string, bJosa: string, title: string): string =>
+    `${aName}(이하 "${aLabel}"이라 합니다)${aJosa} ${bName}(이하 "${bLabel}"이라 합니다)${bJosa} 「${title}」에 관하여 다음과 같이 계약을 체결합니다.`,
+  closing: (a: string, aJosa: string, b: string, bJosa: string): string =>
+    `이 계약을 증명하기 위하여 계약서 2부를 작성하여 ${a}${aJosa} ${b}${bJosa} 기명 날인한 뒤 각각 1부씩 보관합니다.`,
+  annexHead: '별첨',
+  annexLine: (n: number, name: string): string => `별첨 ${n}. ${name}`,
+  draft: (date: string): string => `초안 ${date}`,
+  seal: '직인',
+  ganin: '간인',
+  /** 바닥글 쪽 표시의 말, 「쪽 N / M」 */
+  pageWord: '쪽',
+  missing: (labels: string): string =>
+    `내보내기 전에 채울 칸이 있습니다: ${labels}. 값을 넣거나 「협의 후 기재」로 표시하면 내보낼 수 있습니다.`,
+} as const
+
 /** 버전이 생긴 까닭 — 버전 기록에 이 말로 보인다 */
 export const CONTRACT_VERSION_KIND: Record<string, string> = {
   /** 견적에서도 딜 없이도 첫 버전은 이것이다 — 「견적으로」라 쓰면 딜 없는 계약에 거짓이 된다 */
