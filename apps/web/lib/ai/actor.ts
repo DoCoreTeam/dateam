@@ -111,6 +111,8 @@ export const AI_LANES: readonly AiLane[] = [
     why: '회의 녹음 조각 받아쓰기, 맡은 조각의 노트 주인을 한 번에 읽어 넘긴다' },
   { file: 'lib/gpu/extract-helpers.ts', kind: 'human', surfaces: [],
     why: 'GPU 통합입력 도우미, GpuGeminiOptions 의 actorId 가 필수라 부르는 창구가 못 빠뜨린다' },
+  { file: 'lib/expense/ocr.ts', kind: 'human', surfaces: ['expense/receipt-ocr'],
+    why: '영수증 정산 화면에서 사람이 영수증을 올린다, ScanReceiptInput 의 userId 가 필수라 그대로 actorId 로 넘긴다' },
 
   // ── 사람이 없는 자리. 이름이 주인을 대신한다 ────────────────────────────────
   /**
