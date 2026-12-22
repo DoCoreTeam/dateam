@@ -1,0 +1,39 @@
+/* 영수증 목록 화면 (P0191). 색과 간격은 전역 토큰만 쓴다 */
+.screen { display: grid; gap: var(--space-3); }
+.tabRow { display: flex; align-items: center; }
+.period { display: inline-flex; align-items: center; gap: var(--space-1); }
+.vendor { font-weight: 700; color: var(--text); }
+.num { font-variant-numeric: tabular-nums; color: var(--text); }
+.muted { color: var(--text-muted); font-size: var(--fs-sm); }
+.fileName { color: var(--text-faint); font-size: var(--fs-xs); word-break: break-all; }
+.status { margin: 0; color: var(--success); font-size: var(--fs-sm); }
+.error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
+
+.editor {
+  display: grid; gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--surface-subtle);
+  border: var(--border-w) solid var(--border-color);
+  border-radius: var(--radius);
+  cursor: auto;
+}
+.editorHead { color: var(--text); font-size: var(--fs-md); }
+.editorGrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.field { display: grid; gap: var(--space-1); min-width: 0; }
+.wide { grid-column: span 2; }
+.readonly {
+  display: flex; align-items: center; min-height: var(--control-h);
+  padding: 0 var(--space-3);
+  color: var(--text-muted); font-variant-numeric: tabular-nums;
+  background: var(--surface-muted); border-radius: var(--radius-sm);
+}
+.editorFoot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.footRight { display: flex; gap: var(--space-2); }
+
+@media (max-width: 900px) {
+  .editorGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .editorGrid { grid-template-columns: minmax(0, 1fr); }
+  .wide { grid-column: auto; }
+}

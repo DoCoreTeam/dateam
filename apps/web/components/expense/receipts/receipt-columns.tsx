@@ -1,0 +1,67 @@
+'use client'
+
+// 영수증 목록의 칸 정의 (spec 9.3 표). 표는 ListSurface 가 그린다
+import { FileSpreadsheet, FileArchive, Pencil, Trash2 } from 'lucide-react'
+import NbButton from '@/components/ui/nb/NbButton'
+import RowActions from '@/components/ui/list/RowActions'
+import type { ColumnDef } from '@/components/ui/list/types'
+import type { ReceiptRow } from '@/lib/expense/types'
+import { EXPENSE_FIELD } from '@/lib/terms/expense'
+import { EXPENSE_LIST } from '@/lib/terms/expense-list'
+import { CardPill } from './CardPill'
+import { useDateText, wonText } from './format'
+import styles from './receipts.module.css'
+
+export interface ReceiptRowHandlers {
+  onEdit: (row: ReceiptRow) => void
+  onDelete: (row: ReceiptRow) => void
+  onDownload: (row: ReceiptRow, kind: 'excel' | 'zip') => void
+}
+
+export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
+  return [
+    {
+      key: 'vendorName', header: EXPENSE_FIELD.vendorName, primary: true, sortable: true,
+      cell: (r) => <span className={styles.vendor}>{r.vendorName}</span>,
+    },
+    {
+      key: 'totalAmount', header: EXPENSE_FIELD.totalAmount, sortable: true, align: 'right',
+      cell: (r) => <span className={styles.num}>{wonText(r.totalAmount)}</span>,
+    },
+    {
+      key: 'useDate', header: EXPENSE_FIELD.useDate, sortable: true,
+      cell: (r) => <span className={styles.muted}>{useDateText(r.useDate)}</span>,
+    },
+    {
+      key: 'userName', header: EXPENSE_FIELD.userName, sortable: true, hideOnCard: true,
+      cell: (r) => <span className={styles.muted}>{r.userName}</span>,
+    },
+    {
+      key: 'cardType', header: EXPENSE_FIELD.cardType,
+      cell: (r) => <CardPill cardType={r.cardType} />,
+    },
+    {
+      key: 'filename', header: EXPENSE_FIELD.filename, hideOnCard: true,
+      cell: (r) => <span className={styles.fileName}>{r.renamedFilename || r.originalFilename}</span>,
+    },
+    {
+      key: 'actions', header: '', noLabel: true, align: 'right',
+      cell: (r) => (
+        <RowActions inline={1} subject={r.vendorName}>
+          <NbButton variant="ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onEdit(r) }} aria-label={`${r.vendorName} ${EXPENSE_LIST.edit}`}>
+            <Pencil size={14} /> {EXPENSE_LIST.edit}
+          </NbButton>
+          <NbButton variant="ghost" type="button" disabled={!r.settlementId} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'excel') }}>
+            <FileSpreadsheet size={14} /> {EXPENSE_LIST.excel}
+          </NbButton>
+          <NbButton variant="ghost" type="button" disabled={!r.settlementId} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'zip') }}>
+            <FileArchive size={14} /> {EXPENSE_LIST.zip}
+          </NbButton>
+          <NbButton variant="danger-ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onDelete(r) }}>
+            <Trash2 size={14} /> {EXPENSE_LIST.remove}
+          </NbButton>
+        </RowActions>
+      ),
+    },
+  ]
+}
