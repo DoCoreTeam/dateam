@@ -9,7 +9,7 @@ import type { ReceiptRow } from '@/lib/expense/types'
 import { EXPENSE_FIELD } from '@/lib/terms/expense'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { CardPill } from './CardPill'
-import { useDateText, wonText } from './format'
+import { formatUseDate, wonText } from './format'
 import styles from './receipts.module.css'
 
 export interface ReceiptRowHandlers {
@@ -30,7 +30,7 @@ export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
     },
     {
       key: 'useDate', header: EXPENSE_FIELD.useDate, sortable: true,
-      cell: (r) => <span className={styles.muted}>{useDateText(r.useDate)}</span>,
+      cell: (r) => <span className={styles.muted}>{formatUseDate(r.useDate)}</span>,
     },
     {
       key: 'userName', header: EXPENSE_FIELD.userName, sortable: true, hideOnCard: true,

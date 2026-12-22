@@ -21,7 +21,7 @@ export function DuplicateBanner({ items, onInclude }: { items: ScanItem[]; onInc
       </div>
       <ul className={styles.bannerList}>
         {dups.slice(0, SHOWN).map((r) => (
-          <li key={r.filename}>
+          <li key={r.clientId}>
             {isSavedDuplicate(r.duplicateOf) ? REVIEW.dupSaved(r.filename) : REVIEW.dupSame(r.filename, r.duplicateOf ?? '')}
           </li>
         ))}
@@ -54,7 +54,7 @@ export function FailureBanner({ items, canRetry, retrying, onRetry }: FailurePro
         )}
       </div>
       <ul className={styles.bannerList}>
-        {failed.map((r) => <li key={r.filename}>{REVIEW.failLine(r.filename, r.error ?? '')}</li>)}
+        {failed.map((r) => <li key={r.clientId}>{REVIEW.failLine(r.filename, r.error ?? '')}</li>)}
       </ul>
     </div>
   )

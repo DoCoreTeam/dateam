@@ -97,11 +97,14 @@ export default function ReceiptsClient() {
     await bulkDelete.start(ids)
   }
 
-  async function runDownload(job: () => Promise<void>) {
+  async function runDownload(job: () => Promise<number>) {
     if (downloading) return
     setDownloading(true)
     setStatus(null)
-    try { await job() } catch (e) {
+    try {
+      const missing = await job()
+      if (missing > 0) setStatus({ kind: 'error', text: EXPENSE_LIST.missingImages(missing) })
+    } catch (e) {
       setStatus({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.downloadFail })
     } finally { setDownloading(false) }
   }

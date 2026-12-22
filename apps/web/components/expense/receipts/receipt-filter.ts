@@ -107,3 +107,15 @@ export function fallbackFilename(ext: 'xlsx' | 'zip', now: Date = new Date()): s
   const ymd = kst.toISOString().slice(0, 10).replace(/-/g, '')
   return `정산서_${ymd}.${ext}`
 }
+
+/**
+ * 바뀐 칸만 고른다. 편집 칸은 처음 값과 저장할 값을 같은 꼴(다듬은 글, 정수)로 만들어 넘긴다
+ * 다 보내면 안 고친 칸도 덮어써서, 옆에서 먼저 고친 값을 지운다 (카드번호가 그랬다)
+ */
+export function changedFields<T extends object>(base: T, next: T): Partial<T> {
+  const out: Partial<T> = {}
+  for (const key of Object.keys(next) as (keyof T)[]) {
+    if (!Object.is(base[key], next[key])) out[key] = next[key]
+  }
+  return out
+}

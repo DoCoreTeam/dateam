@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   asCardTab, cardTabOf, countByTab, fallbackFilename, filenameFromDisposition, filterReceipts,
-  hasCondition, pageSlice, sortReceipts, useDay, asSortKey,
+  hasCondition, pageSlice, sortReceipts, useDay, asSortKey, changedFields,
 } from './receipt-filter.ts'
 
 const row = (o: Partial<Record<string, unknown>>) => ({
@@ -82,4 +82,11 @@ test('Content-Disposition 에서 한글 파일명을 읽는다', () => {
 
 test('파일명이 없으면 KST 날짜로 정산서_YYYYMMDD', () => {
   assert.equal(fallbackFilename('zip', new Date('2026-12-20T16:00:00Z')), '정산서_20261221.zip')
+})
+
+test('changedFields: 바뀐 칸만 남긴다, 안 바뀌면 빈 객체', () => {
+  const base = { cardNumber: '1234', vendorName: '식당', totalAmount: 11000 }
+  assert.deepEqual(changedFields(base, { ...base }), {})
+  assert.deepEqual(changedFields(base, { ...base, cardNumber: '5678' }), { cardNumber: '5678' })
+  assert.deepEqual(changedFields(base, { ...base, totalAmount: 12000, vendorName: '식당' }), { totalAmount: 12000 })
 })

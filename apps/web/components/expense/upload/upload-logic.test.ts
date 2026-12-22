@@ -5,7 +5,9 @@ import {
   replaceRetried, computeTotals, hasServiceCharge, sortItems, missingExpenseCount, buildSettlementInput,
   deselectFiles, includeDuplicates, serializeDraft, parseDraft, runPool, filenameFromDisposition, imageUrl,
   totalMegabytes, dateWithDay, money, DRAFT_MAX_AGE_MS, MAX_FILE_BYTES, type ScanItem,
+  fileKey, conflictClientIds, draftKeyFor, uploadPlan, fitWithin, jpgName, UPLOAD_BODY_LIMIT_BYTES, DRAFT_KEY,
 } from './upload-logic.ts'
+import { UPLOAD_LIMIT } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
 
 const EM_DASH = String.fromCharCode(0x2014)
@@ -153,4 +155,63 @@ test('이미지 주소는 안전한 해시만', () => {
   assert.equal(imageUrl('abc123'), '/api/expense/images/abc123')
   assert.equal(imageUrl('../x'), null)
   assert.equal(imageUrl(null), null)
+})
+
+test('줄 키: 이름이 같아도 크기나 수정 시각이 다르면 다른 줄', () => {
+  const a = { name: 'IMG_0001.jpg', size: 10, type: 'image/jpeg', lastModified: 1 }
+  const b = { ...a, lastModified: 2 }
+  assert.notEqual(fileKey(a), fileKey(b))
+  assert.equal(mergeFiles([a], [b]).files.length, 2)
+  assert.equal(mergeFiles([a], [{ ...a }]).files.length, 1)
+})
+
+test('같은 이름 두 파일: 추가 다시시도 선택해제가 서로를 건드리지 않는다', () => {
+  const one = itemFromScan('IMG.jpg', scan({ imageHash: 'h1' }), 'IMG.jpg::10::1')
+  const two = failedItem('IMG.jpg', '실패', 'IMG.jpg::20::2')
+  // 추가: 이름이 같아도 clientId 가 다르면 붙는다
+  assert.equal(mergeAdded([one], [two]).length, 2)
+  assert.equal(mergeAdded([one], [{ ...one }]).length, 1)
+  // 다시 시도: 실패한 줄만 바뀐다
+  const retried = replaceRetried([one, two], [itemFromScan('IMG.jpg', scan({ imageHash: 'h2' }), 'IMG.jpg::20::2')])
+  assert.deepEqual(retried.map((r) => [r.clientId, r.imageHash, Boolean(r.error)]), [['IMG.jpg::10::1', 'h1', false], ['IMG.jpg::20::2', 'h2', false]])
+  // 409: 보낸 본문의 순번으로 찾아 그 줄만 푼다
+  const ids = conflictClientIds(retried, [{ index: 1, filename: 'IMG.jpg' }])
+  assert.deepEqual(ids, ['IMG.jpg::20::2'])
+  assert.deepEqual(deselectFiles(retried, ids).map((r) => r.selected), [true, false])
+})
+
+test('옛 초안(clientId 없음)은 파일명을 키로 되살린다', () => {
+  const legacy = JSON.stringify({ results: [{ filename: 'a.png', vendorName: 'x' }], savedAt: 10 })
+  assert.equal(parseDraft(legacy, 20)?.[0].clientId, 'a.png')
+})
+
+test('초안 키는 사용자 id 를 붙이고, 모르면 보관하지 않는다', () => {
+  assert.equal(draftKeyFor('u1'), `${DRAFT_KEY}:u1`)
+  assert.equal(draftKeyFor(null), null)
+  assert.equal(draftKeyFor(''), null)
+})
+
+test('4MB 를 넘으면: 사진은 줄이고 HEIC PDF 는 그 줄을 실패로', () => {
+  const big = UPLOAD_BODY_LIMIT_BYTES + 1
+  assert.deepEqual(uploadPlan({ name: 'a.png', size: UPLOAD_BODY_LIMIT_BYTES, type: 'image/png' }), { kind: 'as-is' })
+  for (const [name, type] of [['a.png', 'image/png'], ['a.jpg', 'image/jpeg'], ['a.webp', 'image/webp'], ['a.webp', '']]) {
+    assert.deepEqual(uploadPlan({ name, size: big, type }), { kind: 'downscale' }, name)
+  }
+  for (const [name, type] of [['a.heic', 'image/heic'], ['a.heif', 'image/heif'], ['a.pdf', 'application/pdf']]) {
+    assert.deepEqual(uploadPlan({ name, size: big, type }), { kind: 'reject', reason: UPLOAD_LIMIT.tooLargeToUpload }, name)
+  }
+  assert.ok(!UPLOAD_LIMIT.tooLargeToUpload.includes(EM_DASH))
+  assert.ok(!UPLOAD_LIMIT.shrinkFailed.includes(EM_DASH))
+})
+
+test('줄이는 크기는 긴 변 2400px, 비율 유지, 작으면 그대로', () => {
+  assert.deepEqual(fitWithin(4800, 3600), { width: 2400, height: 1800 })
+  assert.deepEqual(fitWithin(3000, 6000), { width: 1200, height: 2400 })
+  assert.deepEqual(fitWithin(1200, 800), { width: 1200, height: 800 })
+})
+
+test('줄인 사진 이름은 앞부분을 지키고 .jpg', () => {
+  assert.equal(jpgName('영수증 1.PNG'), '영수증 1.jpg')
+  assert.equal(jpgName('a.b.webp'), 'a.b.jpg')
+  assert.equal(jpgName('noext'), 'noext.jpg')
 })

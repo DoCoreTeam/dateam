@@ -2,7 +2,10 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
-import { buildSettlementWorkbook, buildSettlementZip, guardFormula, monthSheetName, type ExcelRecord } from './excel.ts'
+import {
+  buildSettlementWorkbook, buildSettlementZip, dedupeEntryPaths, entryBaseName, guardFormula, monthSheetName, zipEntryPaths,
+  type ExcelRecord,
+} from './excel.ts'
 
 function rec(over: Partial<ExcelRecord> = {}): ExcelRecord {
   return {
@@ -134,4 +137,39 @@ test('zip: 이름에 경로 구분자가 있어도 폴더를 벗어나지 않는
   }))
   const names = Object.keys(zip.files).filter((n) => !zip.files[n].dir)
   assert.ok(names.every((n) => !n.includes('..')))
+})
+
+test('묶음 경로가 겹치면 확장자 앞에 _2 _3 을 붙인다 (대소문자 무시, 예약 이름 피함)', () => {
+  assert.deepEqual(
+    dedupeEntryPaths(['2026-01/a.png', '2026-01/a.png', '2026-01/A.png', '2026-02/a.png', 'noext', 'noext']),
+    ['2026-01/a.png', '2026-01/a_2.png', '2026-01/A_3.png', '2026-02/a.png', 'noext', 'noext_2'],
+  )
+  assert.deepEqual(dedupeEntryPaths(['x.xlsx'], ['x.xlsx']), ['x_2.xlsx'])
+  // 이미 _2 인 이름과 겹쳐도 새 번호로 비킨다
+  assert.deepEqual(dedupeEntryPaths(['a_2.png', 'a.png', 'a.png']), ['a_2.png', 'a.png', 'a_3.png'])
+})
+
+test('zipEntryPaths: 이름이 빈 이미지는 null, 나머지는 월 폴더 아래 겹치지 않는 경로', () => {
+  const paths = zipEntryPaths([
+    { useDate: '2026.01.14.12:30:00', renamedFilename: '20260114_홍길동_01.png' },
+    { useDate: '2026.01.20.09:00:00', renamedFilename: '' },
+    { useDate: '2026.01.14.18:00:00', renamedFilename: '20260114_홍길동_01.png' },
+  ])
+  assert.deepEqual(paths, ['2026-01/20260114_홍길동_01.png', null, '2026-01/20260114_홍길동_01_2.png'])
+  assert.equal(entryBaseName(paths[2] ?? ''), '20260114_홍길동_01_2.png')
+})
+
+test('묶음: 같은 바뀐 이름 두 장이 서로 덮지 않고 둘 다 들어간다', async () => {
+  const zipBuf = await buildSettlementZip({
+    excelName: '정산서.xlsx',
+    excelBuffer: Buffer.from('x'),
+    images: [
+      { useDate: '2026.01.14.12:30:00', renamedFilename: 'same.png', bytes: Buffer.from('first') },
+      { useDate: '2026.01.15.12:30:00', renamedFilename: 'same.png', bytes: Buffer.from('second') },
+    ],
+    placeholderWhenMissing: false,
+  })
+  const z = await JSZip.loadAsync(zipBuf)
+  assert.equal(await z.file('2026-01/same.png')?.async('string'), 'first')
+  assert.equal(await z.file('2026-01/same_2.png')?.async('string'), 'second')
 })

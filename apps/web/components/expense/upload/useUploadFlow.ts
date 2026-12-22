@@ -8,11 +8,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DuplicateReceipt } from '@/lib/expense/types'
+import { createClient } from '@/lib/supabase/client'
 import { EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
 import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR } from '@/lib/terms/expense-upload'
 import {
   SCAN_CONCURRENCY, DRAFT_KEY, runPool, itemFromScan, failedItem, markDuplicates, mergeAdded, replaceRetried,
-  missingExpenseCount, buildSettlementInput, deselectFiles, parseDraft, serializeDraft, selectedItems,
+  missingExpenseCount, buildSettlementInput, deselectFiles, conflictClientIds, parseDraft, serializeDraft, selectedItems,
+  draftKeyFor, fileKey,
   type ScanItem, type ProgressItem,
 } from './upload-logic'
 import { scanFile, createSettlement } from './api-client'
@@ -32,7 +34,7 @@ async function scanBatch(files: File[], onBatch: (b: BatchState) => void, cancel
   emit()
   return runPool(files, async (file) => {
     const out = await scanFile(file, cancel.ctrl.signal)
-    return out.ok ? itemFromScan(file.name, out.data) : failedItem(file.name, out.error)
+    return out.ok ? itemFromScan(file.name, out.data, fileKey(file)) : failedItem(file.name, out.error, fileKey(file))
   }, {
     concurrency: SCAN_CONCURRENCY,
     isCancelled: () => cancel.cancelled,
@@ -59,22 +61,33 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
   const [creating, setCreating] = useState(false)
   const [done, setDone] = useState<DoneInfo | null>(null)
   const cancelRef = useRef({ cancelled: false, ctrl: new AbortController() })
+  // 초안 키는 사용자 id 를 붙인다. 세션은 쿠키에서 읽으므로 네트워크를 안 탄다. 모르면 초안을 쓰지 않는다
+  const [draftKey, setDraftKey] = useState<string | null>(null)
 
   // 다른 화면에 갔다 와도 검토하던 내용을 되살린다. 첫 그림은 서버와 같아야 해서 붙은 뒤에 읽는다
   useEffect(() => {
-    const restored = parseDraft(window.localStorage.getItem(DRAFT_KEY), Date.now())
-    if (!restored) { window.localStorage.removeItem(DRAFT_KEY); return }
-    setItems(restored)
-    setStep('review')
-    show('info', DRAFT.restored)
+    let alive = true
+    // 사용자 구분이 없던 옛 키는 누구 것인지 모르므로 지운다
+    window.localStorage.removeItem(DRAFT_KEY)
+    void createClient().auth.getSession().then(({ data }) => {
+      const key = draftKeyFor(data.session?.user.id)
+      if (!alive || !key) return
+      setDraftKey(key)
+      const restored = parseDraft(window.localStorage.getItem(key), Date.now())
+      if (!restored) { window.localStorage.removeItem(key); return }
+      setItems(restored)
+      setStep('review')
+      show('info', DRAFT.restored)
+    }).catch(() => { /* 세션을 못 읽으면 초안 없이 간다 */ })
+    return () => { alive = false }
   }, [show])
 
   useEffect(() => {
-    if (step !== 'review' || items.length === 0) return
-    try { window.localStorage.setItem(DRAFT_KEY, serializeDraft(items, Date.now())) } catch { /* 용량이 차도 작업은 이어간다 */ }
-  }, [items, step])
+    if (!draftKey || step !== 'review' || items.length === 0) return
+    try { window.localStorage.setItem(draftKey, serializeDraft(items, Date.now())) } catch { /* 용량이 차도 작업은 이어간다 */ }
+  }, [items, step, draftKey])
 
-  const clearDraft = useCallback(() => { window.localStorage.removeItem(DRAFT_KEY) }, [])
+  const clearDraft = useCallback(() => { if (draftKey) window.localStorage.removeItem(draftKey) }, [draftKey])
 
   const startScan = useCallback(async () => {
     if (files.length === 0) { show('error', UPLOAD_BAR.noFiles); return }
@@ -101,7 +114,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     setIsAdding(true)
     const results = await scanBatch(addFiles, setAddBatch, { cancelled: false, ctrl: new AbortController() })
     setItems((prev) => mergeAdded(prev, results))
-    setFiles((prev) => [...prev, ...addFiles.filter((f) => !prev.some((p) => p.name === f.name))])
+    setFiles((prev) => [...prev, ...addFiles.filter((f) => !prev.some((p) => fileKey(p) === fileKey(f)))])
     setAddFiles([])
     setAddBatch(EMPTY_BATCH)
     setShowAdd(false)
@@ -109,8 +122,8 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     show('success', REVIEW.addDone(results.length))
   }, [addFiles, show])
 
-  const failedNames = items.filter((r) => r.error).map((r) => r.filename)
-  const retrySources = files.filter((f) => failedNames.includes(f.name))
+  const failedIds = new Set(items.filter((r) => r.error).map((r) => r.clientId))
+  const retrySources = files.filter((f) => failedIds.has(fileKey(f)))
 
   const retryFailed = useCallback(async () => {
     if (retrySources.length === 0) return
@@ -132,7 +145,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     const working = override ?? items
     const missing = missingExpenseCount(working)
     if (missing > 0) { show('error', CREATE.missingExpense(missing)); return }
-    if (selectedItems(working).length === 0) return
+    if (selectedItems(working).length === 0) { show('error', CREATE.noneSelected); return }
     setConflicts(null)
     setCreating(true)
     const out = await createSettlement(buildSettlementInput(working, allowDuplicates, EXPENSE_NO_NATIONAL_PROJECT))
@@ -161,11 +174,12 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
 
   /** 중복으로 지목된 영수증의 선택을 풀고 바로 다시 만든다 */
   const excludeAndCreate = useCallback(() => {
-    const next = deselectFiles(items, (conflicts ?? []).map((d) => d.filename))
+    const next = deselectFiles(items, conflictClientIds(items, conflicts ?? []))
     setItems(next)
     setConflicts(null)
+    if (selectedItems(next).length === 0) { show('error', CREATE.noneLeftAfterExclude); return }
     void create(false, next)
-  }, [items, conflicts, create])
+  }, [items, conflicts, create, show])
 
   const reset = useCallback(() => {
     clearDraft()

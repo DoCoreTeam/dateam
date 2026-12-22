@@ -7,6 +7,6 @@ export function wonText(n: number | null | undefined): string {
 }
 
 /** 'YYYY.MM.DD.HH:mm:ss' 의 'YYYY.MM.DD' */
-export function useDateText(useDate: string | null | undefined): string {
+export function formatUseDate(useDate: string | null | undefined): string {
   return (useDate ?? '').slice(0, 10)
 }

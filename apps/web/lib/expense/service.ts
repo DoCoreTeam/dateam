@@ -17,9 +17,9 @@ import 'server-only'
 
 import { NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { buildSettlementWorkbook, buildSettlementZip, type ExcelRecord } from './excel.ts'
+import { buildSettlementWorkbook, buildSettlementZip, entryBaseName, excelEntryName, zipEntryPaths, type ExcelRecord } from './excel.ts'
 import { readReceiptImage } from './storage.ts'
-import { scanReceipt } from './ocr.ts'
+import { ExpenseUserError, scanReceipt } from './ocr.ts'
 import {
   type CardType,
   DEFAULT_NATIONAL_PROJECT,
@@ -78,6 +78,8 @@ const PAGE = 1000
 const DEFAULT_LIST_LIMIT = 10
 const MAX_LIST_LIMIT = 100
 const FILE_ID_RETRIES = 3
+/** 묶음 만들 때 드라이브에서 동시에 읽는 이미지 수 */
+const IMAGE_READ_CONCURRENCY = 5
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000
 
 export { EXPENSE_MSG, ExpenseConflict, ExpenseError, IMAGE_HASH_RE }
@@ -180,8 +182,9 @@ export async function scanForUser(
   try {
     r = await scanReceipt({ db, userId, userName, fileName: file.fileName, mimeType: file.mimeType, bytes: file.bytes })
   } catch (e) {
-    // ocr.ts 는 사람에게 보일 말로 던진다 (형식 크기 키 없음 AI 실패)
-    if (e instanceof Error && e.message) throw new ExpenseError(400, e.message)
+    // ocr.ts 가 사람에게 보이려고 던진 것(ExpenseUserError)만 그 말 그대로 400 으로 돌려준다
+    // 그 밖의 오류(DB 드라이브 내부 사정)는 expenseErrorResponse 가 로그만 남기고 일반 문장 500 으로 바꾼다
+    if (e instanceof ExpenseUserError && e.message) throw new ExpenseError(400, e.message)
     throw e
   }
   const key = contentKey(r.useDate, r.totalAmount, r.businessNumber)
@@ -253,6 +256,8 @@ export async function patchReceipt(db: ExpenseDb, id: string, raw: unknown): Pro
   if (p.useDate !== undefined) update.use_date = p.useDate
   if (p.businessNumber !== undefined) update.business_number = p.businessNumber
   if (p.cardType !== undefined) update.card_type = p.cardType
+  // 카드번호는 이 영수증에만 건다. DARA 는 정산서의 영수증 전부에 퍼뜨려 한 장을 고치면 남의 카드번호까지 바뀌었다
+  if (p.cardNumber !== undefined) update.card_number = p.cardNumber
   if (p.expenseDetail !== undefined) update.expense_detail = p.expenseDetail
   if (p.attendees !== undefined) update.attendees = p.attendees
   if (p.nationalProject !== undefined) update.national_project = p.nationalProject || DEFAULT_NATIONAL_PROJECT
@@ -267,15 +272,6 @@ export async function patchReceipt(db: ExpenseDb, id: string, raw: unknown): Pro
   if (Object.keys(update).length > 0) {
     const { error } = await db.from(RECEIPTS).update(update).eq('id', id)
     if (error) throw new Error(error.message)
-  }
-  // 카드번호는 정산서 단위다, 같은 정산서의 영수증 전부에 같이 건다 (명세 2 PATCH)
-  if (p.cardNumber !== undefined) {
-    const [s, r] = await Promise.all([
-      db.from(SETTLEMENTS).update({ card_number: p.cardNumber }).eq('id', cur.settlement_id),
-      db.from(RECEIPTS).update({ card_number: p.cardNumber }).eq('settlement_id', cur.settlement_id),
-    ])
-    if (s.error) throw new Error(s.error.message)
-    if (r.error) throw new Error(r.error.message)
   }
   return receiptRowById(db, id)
 }
@@ -440,7 +436,8 @@ export async function createSettlement(db: ExpenseDb, userId: string, raw: unkno
   const settlement = await insertSettlementRow(db, {
     user_id: userId,
     user_name: userName,
-    card_type: first.cardType,
+    // 정산서 카드 구분은 파일명 라벨과 같은 규칙으로 정한다, 첫 영수증만 보면 라벨과 갈린다
+    card_type: label === '법인' ? CORP_CARD : PERSONAL_CARD,
     card_number: first.cardNumber || input.cardNumber,
     national_project: first.nationalProject || input.nationalProject || DEFAULT_NATIONAL_PROJECT,
     expense_detail: first.expenseDetail || input.expenseDetail,
@@ -514,12 +511,17 @@ export interface ExpenseFile {
   filename: string
   contentType: string
   bytes: Buffer
+  /** 묶음에서 원본 이미지를 못 찾은 영수증 수 (묶음일 때만) */
+  missingImages?: number
 }
+
+/** 묶음 창구가 못 찾은 이미지 수를 알려 주는 응답 머리글 */
+export const MISSING_IMAGES_HEADER = 'X-Expense-Missing-Images'
 
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 export const ZIP_TYPE = 'application/zip'
 
-function excelRecord(r: ReceiptDbRow, userName: string): ExcelRecord {
+function excelRecord(r: ReceiptDbRow, userName: string, entryName?: string | null): ExcelRecord {
   const s = settlementOf(r)
   return {
     useDate: r.use_date,
@@ -532,17 +534,43 @@ function excelRecord(r: ReceiptDbRow, userName: string): ExcelRecord {
     nationalProject: r.national_project || s?.national_project || DEFAULT_NATIONAL_PROJECT,
     expenseDetail: r.expense_detail || s?.expense_detail || '',
     attendees: r.attendees || s?.attendees || '',
-    renamedFilename: r.renamed_filename || r.original_filename,
+    renamedFilename: entryName || r.renamed_filename || r.original_filename,
   }
 }
 
-async function zipImages(db: ExpenseDb, rows: ReceiptDbRow[]) {
+/** 묶음과 엑셀이 함께 쓰는 영수증 이름. 묶음 안에서 겹치면 _2 를 붙인 이름을 엑셀에도 적는다 */
+function entryNamesFor(rows: ReceiptDbRow[], excelName: string): (string | null)[] {
+  const paths = zipEntryPaths(
+    rows.map((r) => ({ useDate: r.use_date, renamedFilename: r.renamed_filename || r.original_filename })),
+    [excelEntryName(excelName)],
+  )
+  return paths.map((p) => (p ? entryBaseName(p) : null))
+}
+
+/** 동시에 n 개씩 돌린다, 결과는 원래 순서 */
+async function mapPool<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await work(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
+/** 묶음에 넣을 이미지를 다섯 장씩 읽는다. 못 찾은 수를 함께 센다 */
+async function zipImages(db: ExpenseDb, rows: ReceiptDbRow[], names: (string | null)[]) {
   const cache = await cacheInfo(db, rows.map((r) => r.image_hash ?? ''))
-  return Promise.all(rows.map(async (r) => ({
+  const images = await mapPool(rows.map((r, i) => ({ r, name: names[i] ?? '' })), IMAGE_READ_CONCURRENCY, async ({ r, name }) => ({
     useDate: r.use_date,
-    renamedFilename: r.renamed_filename || r.original_filename,
+    renamedFilename: name,
     bytes: r.image_hash ? await imageBytes(cache.get(r.image_hash)) : null,
-  })))
+  }))
+  const missing = images.filter((img) => img.renamedFilename && !(img.bytes && img.bytes.length > 0)).length
+  return { images, missing }
 }
 
 /** 저장된 정산서의 엑셀이나 묶음을 DB 행으로 다시 만든다 (명세 6.3) */
@@ -555,13 +583,14 @@ export async function buildSettlementFiles(db: ExpenseDb, settlementId: string, 
     db.from(RECEIPTS).select(RECEIPT_WITH_SETTLEMENT).eq('settlement_id', settlementId)
       .order('created_at', { ascending: true }).order('renamed_filename', { ascending: true }).range(from, to),
   )
-  const excel = await buildSettlementWorkbook(rows.map((r) => excelRecord(r, settlement.user_name)))
+  const names = entryNamesFor(rows, settlement.excel_filename)
+  const excel = await buildSettlementWorkbook(rows.map((r, i) => excelRecord(r, settlement.user_name, names[i])))
   if (kind === 'excel') return { filename: settlement.excel_filename, contentType: XLSX_TYPE, bytes: excel }
+  const { images, missing } = await zipImages(db, rows, names)
   const zip = await buildSettlementZip({
-    excelName: settlement.excel_filename, excelBuffer: excel,
-    images: await zipImages(db, rows), placeholderWhenMissing: true,
+    excelName: settlement.excel_filename, excelBuffer: excel, images, placeholderWhenMissing: true,
   })
-  return { filename: settlement.zip_filename, contentType: ZIP_TYPE, bytes: zip }
+  return { filename: settlement.zip_filename, contentType: ZIP_TYPE, bytes: zip, missingImages: missing }
 }
 
 /** 고른 영수증으로 즉석 정산서, 저장하지 않는다 (명세 6.4) */
@@ -574,7 +603,9 @@ export async function buildAdHocFiles(db: ExpenseDb, raw: unknown, isUuid: (v: u
     rows.push(...((data ?? []) as unknown as ReceiptDbRow[]))
   }
   if (rows.length === 0) throw new ExpenseError(400, EXPENSE_MSG.noSelection)
-  const sorted = [...rows].sort((a, b) => (a.use_date < b.use_date ? -1 : a.use_date > b.use_date ? 1 : 0))
+  // 같은 사용일시면 바뀐 이름, 그다음 id 로 가른다. 받을 때마다 순서와 _2 붙는 자리가 같아야 한다
+  const sorted = [...rows].sort((a, b) =>
+    cmp(a.use_date, b.use_date) || cmp(a.renamed_filename ?? '', b.renamed_filename ?? '') || cmp(a.id, b.id))
 
   let user: string
   try {
@@ -584,14 +615,21 @@ export async function buildAdHocFiles(db: ExpenseDb, raw: unknown, isUuid: (v: u
   }
   const label = sorted.some((r) => (r.card_type || settlementOf(r)?.card_type || '').includes('법인')) ? '법인' : '개인'
   const names = settlementFileNames(user, label, newFileId())
-  const excel = await buildSettlementWorkbook(sorted.map((r) => excelRecord(r, settlementOf(r)?.user_name || user)))
+  const entryNames = entryNamesFor(sorted, names.excel)
+  const excel = await buildSettlementWorkbook(sorted.map((r, i) => excelRecord(r, settlementOf(r)?.user_name || user, entryNames[i])))
   if (format === 'excel') return { filename: names.excel, contentType: XLSX_TYPE, bytes: excel }
-  const images = (await zipImages(db, sorted)).filter((img) => img.renamedFilename)
-  const zip = await buildSettlementZip({ excelName: names.excel, excelBuffer: excel, images, placeholderWhenMissing: false })
-  return { filename: names.zip, contentType: ZIP_TYPE, bytes: zip }
+  const { images, missing } = await zipImages(db, sorted, entryNames)
+  const zip = await buildSettlementZip({
+    excelName: names.excel, excelBuffer: excel, images: images.filter((img) => img.renamedFilename), placeholderWhenMissing: false,
+  })
+  return { filename: names.zip, contentType: ZIP_TYPE, bytes: zip, missingImages: missing }
 }
 
-/** 파일 응답, 한글 이름은 filename* 로 (명세 2 ad-hoc) */
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** 파일 응답, 한글 이름은 filename* 로 (명세 2 ad-hoc). 묶음이면 못 찾은 이미지 수를 머리글로 싣는다 */
 export function fileResponse(f: ExpenseFile): NextResponse {
   return new NextResponse(new Uint8Array(f.bytes), {
     status: 200,
@@ -599,6 +637,7 @@ export function fileResponse(f: ExpenseFile): NextResponse {
       'Content-Type': f.contentType,
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
       'Cache-Control': 'private, no-store',
+      ...(f.missingImages !== undefined ? { [MISSING_IMAGES_HEADER]: String(f.missingImages) } : {}),
     },
   })
 }

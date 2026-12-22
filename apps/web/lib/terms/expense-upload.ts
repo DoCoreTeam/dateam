@@ -17,13 +17,19 @@ export const UPLOAD_STEPS = {
 export const UPLOAD_ZONE = {
   cardTitle: '영수증 파일',
   prompt: '드래그하거나 클릭하여 업로드',
-  accepts: 'PNG, JPG, PDF, 휴대폰 사진(WEBP, HEIC), 최대 15MB, 여러 파일',
+  accepts: 'PNG, JPG, PDF, 휴대폰 사진(WEBP, HEIC), 최대 15MB (큰 사진은 줄여 올리고 HEIC, PDF 는 4MB 까지), 여러 파일',
   over: '여기에 놓으세요',
   rejectedType: 'PNG, JPG, PDF, WEBP, HEIC만 허용됩니다.',
   rejectedSize: '파일 크기가 15MB를 초과합니다.',
   selectedHead: (n: number) => `선택된 파일 (${n})`,
   addMore: '+ 파일 추가',
   removeFile: (name: string) => `${name} 빼기`,
+} as const
+
+/** 4MB 를 넘는 파일을 올릴 때 (서버 요청 본문 상한) */
+export const UPLOAD_LIMIT = {
+  tooLargeToUpload: '4MB 넘는 HEIC, PDF 파일은 올릴 수 없습니다. 사진은 JPG 로 바꿔 올려 주세요.',
+  shrinkFailed: '사진을 4MB 아래로 줄이지 못했습니다. 더 작은 사진으로 다시 올려 주세요.',
 } as const
 
 export const UPLOAD_BAR = {
@@ -130,6 +136,8 @@ export const CREATE = {
   success: '정산서가 생성되었습니다!',
   existing: '동일한 영수증으로 이미 생성된 정산서가 있습니다. 기존 파일을 받을 수 있습니다.',
   failed: '정산서 생성 중 오류가 발생했습니다.',
+  noneSelected: '정산할 영수증을 하나 이상 골라 주세요.',
+  noneLeftAfterExclude: '중복을 빼면 남는 영수증이 없습니다. 그대로 생성하거나 영수증을 다시 골라 주세요.',
 } as const
 
 export const DUP_MODAL = {
@@ -149,6 +157,7 @@ export const DONE = {
   excel: '정산서만 (.xlsx)',
   zip: '정산서 + 영수증 ZIP',
   failed: '파일을 받지 못했습니다. 다시 시도해 주세요.',
+  missingImages: (n: number) => `받았습니다. 원본 이미지를 찾지 못한 영수증 ${n}건은 빈 파일로 들어갔습니다.`,
   newStart: '새 정산 시작',
   toList: '영수증 목록으로 이동',
 } as const

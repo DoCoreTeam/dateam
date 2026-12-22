@@ -54,6 +54,7 @@ export const EXPENSE_LIST = {
   bulkDeleteFail: '삭제하지 못했습니다.',
   bulkDeleteDone: (ok: number) => `${ok}건을 삭제했습니다`,
   downloadFail: '내려받지 못했습니다.',
+  missingImages: (n: number) => `받았습니다. 원본 이미지를 찾지 못한 영수증 ${n}건은 묶음에 빠졌거나 빈 파일로 들어갔습니다.`,
   saveFail: '저장하지 못했습니다.',
   saved: '저장했습니다',
   deleted: '삭제했습니다',

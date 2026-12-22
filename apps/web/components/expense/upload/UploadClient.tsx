@@ -57,7 +57,7 @@ export default function UploadClient() {
       {flow.step === 'processing' && <ScanProgress progress={flow.batch.progress} done={flow.batch.done} onCancel={flow.cancelScan} />}
       {flow.step === 'review' && <ReviewStep flow={flow} />}
       {flow.step === 'done' && flow.done && (
-        <UploadDoneStep done={flow.done} onNew={flow.reset} onError={(m) => show('error', m)} />
+        <UploadDoneStep done={flow.done} onNew={flow.reset} onError={(m) => show('error', m)} onNotice={(m) => show('info', m)} />
       )}
       {flow.conflicts && flow.conflicts.length > 0 && (
         <DuplicateConflictModal

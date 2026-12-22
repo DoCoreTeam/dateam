@@ -166,6 +166,56 @@ function safeEntryName(name: string): string {
   return name.replace(/[\\/]/g, '_').replace(/\.{2,}/g, '_').replace(/^\.+/, '')
 }
 
+/** 'a.png' 에 n 을 붙여 'a_n.png', 점이 없으면 끝에 붙인다 */
+function withSuffix(path: string, n: number): string {
+  const slash = path.lastIndexOf('/')
+  const dot = path.lastIndexOf('.')
+  if (dot <= slash + 1) return `${path}_${n}`
+  return `${path.slice(0, dot)}_${n}${path.slice(dot)}`
+}
+
+/**
+ * 묶음 안 경로가 겹치지 않게 한다. 겹치면 확장자 앞에 _2, _3 을 붙인다
+ * 즉석 정산서는 여러 정산서의 영수증을 모으므로 바뀐 이름이 같을 수 있다, 겹치면 앞 파일이 덮여 사라진다
+ * 압축을 푸는 쪽(윈도 맥)이 대소문자를 안 가르므로 비교도 대소문자를 안 가른다
+ */
+export function dedupeEntryPaths(paths: readonly string[], reserved: readonly string[] = []): string[] {
+  const used = new Set(reserved.map((p) => p.toLowerCase()))
+  return paths.map((p) => {
+    let out = p
+    for (let n = 2; used.has(out.toLowerCase()); n++) out = withSuffix(p, n)
+    used.add(out.toLowerCase())
+    return out
+  })
+}
+
+/**
+ * 이미지마다 묶음 안 경로 ('YYYY-MM/이름'), 이름이 비면 null. 겹치는 경로는 dedupeEntryPaths 로 가른다
+ * 이미지가 있는지와 상관없이 정해지므로 엑셀 영수증파일명 칸을 같은 이름으로 미리 채울 수 있다
+ */
+export function zipEntryPaths(
+  images: readonly Pick<ZipImage, 'useDate' | 'renamedFilename'>[],
+  reserved: readonly string[] = [],
+): (string | null)[] {
+  const raw = images.map((img) => {
+    const name = safeEntryName(img.renamedFilename ?? '')
+    return name ? `${monthFolder(img.useDate)}${name}` : null
+  })
+  const unique = dedupeEntryPaths(raw.filter((p): p is string => p !== null), reserved)
+  let k = 0
+  return raw.map((p) => (p === null ? null : unique[k++]))
+}
+
+/** 묶음 안 경로에서 파일 이름만 */
+export function entryBaseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/** 엑셀 파일이 묶음 안에서 갖는 이름 (zipEntryPaths 의 reserved 로 넘긴다) */
+export function excelEntryName(excelName: string): string {
+  return safeEntryName(excelName)
+}
+
 /**
  * 정산서 묶음: 엑셀은 맨 위, 영수증 이미지는 'YYYY-MM/' 폴더 아래 바뀐 이름 그대로
  * 이미지가 없으면 placeholderWhenMissing 일 때만 0바이트 파일을 넣고 아니면 건너뛴다
@@ -179,18 +229,19 @@ export async function buildSettlementZip(opts: {
 }): Promise<Buffer> {
   const JSZip = (await import('jszip')).default
   const zip = new JSZip()
-  zip.file(safeEntryName(opts.excelName), opts.excelBuffer)
+  const excelEntry = safeEntryName(opts.excelName)
+  zip.file(excelEntry, opts.excelBuffer)
+  const paths = zipEntryPaths(opts.images, [excelEntry])
 
-  for (const img of opts.images) {
-    const name = safeEntryName(img.renamedFilename ?? '')
-    if (!name) continue
-    const path = `${monthFolder(img.useDate)}${name}`
+  opts.images.forEach((img, i) => {
+    const path = paths[i]
+    if (!path) return
     if (img.bytes && img.bytes.length > 0) {
       zip.file(path, img.bytes)
     } else if (opts.placeholderWhenMissing) {
       zip.file(path, new Uint8Array(0))
     }
-  }
+  })
 
   return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } })
 }

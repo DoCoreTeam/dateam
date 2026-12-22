@@ -17,20 +17,23 @@ interface Props {
   done: DoneInfo
   onNew: () => void
   onError: (message: string) => void
+  /** 받기는 됐지만 알릴 것이 있을 때 (원본 이미지를 못 찾은 영수증) */
+  onNotice: (message: string) => void
 }
 
-export default function UploadDoneStep({ done, onNew, onError }: Props) {
+export default function UploadDoneStep({ done, onNew, onError, onNotice }: Props) {
   const [busy, setBusy] = useState<Kind | null>(null)
 
   async function download(kind: Kind) {
     if (busy) return
     setBusy(kind)
     const id = encodeURIComponent(done.settlementId)
-    const ok = kind === 'excel'
+    const out = kind === 'excel'
       ? await saveExport(`/api/expense/settlements/${id}/excel-export`, done.excelFilename)
       : await saveExport(`/api/expense/settlements/${id}/zip-export`, done.zipFilename)
     setBusy(null)
-    if (!ok) onError(DONE.failed)
+    if (!out.ok) onError(DONE.failed)
+    else if (out.missingImages > 0) onNotice(DONE.missingImages(out.missingImages))
   }
 
   const icon = (kind: Kind) => (busy === kind

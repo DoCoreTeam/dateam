@@ -32,7 +32,10 @@ export default function RecentSettlements() {
     if (busyId) return
     setBusyId(s.id)
     setFailure(null)
-    try { await downloadSettlement(s.id, kind, EXPENSE_LIST.downloadFail) } catch (e) {
+    try {
+      const missing = await downloadSettlement(s.id, kind, EXPENSE_LIST.downloadFail)
+      if (missing > 0) setFailure(EXPENSE_LIST.missingImages(missing))
+    } catch (e) {
       setFailure(e instanceof Error ? e.message : EXPENSE_LIST.downloadFail)
     } finally { setBusyId(null) }
   }

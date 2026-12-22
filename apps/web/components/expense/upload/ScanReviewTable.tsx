@@ -19,7 +19,7 @@ interface Props {
 }
 
 const BASE_QUERY: ListQuery = { q: '', sort: { key: 'useDate', dir: 'asc' }, filters: {}, view: 'table', size: 100, mode: 'pages', page: 1 }
-const rowKey = (r: ScanItem) => r.filename
+const rowKey = (r: ScanItem) => r.clientId
 
 function Thumb({ item, onOpen }: { item: ScanItem; onOpen: () => void }) {
   const src = imageUrl(item.imageHash)
@@ -86,13 +86,13 @@ export default function ScanReviewTable({ items, onChange, onOpenImage }: Props)
   const selected = new Set(ok.filter((r) => r.selected).map(rowKey))
   const allSelected = ok.length > 0 && selected.size === ok.length
 
-  const toggle = (name: string) => onChange(items.map((r) => (r.filename === name && !r.error ? { ...r, selected: !r.selected } : r)))
+  const toggle = (id: string) => onChange(items.map((r) => (r.clientId === id && !r.error ? { ...r, selected: !r.selected } : r)))
   const toggleAll = () => onChange(items.map((r) => (r.error ? r : { ...r, selected: !allSelected })))
 
   function saveRow(next: ScanItem) {
-    onChange(items.map((r) => (r.filename === next.filename ? next : r)))
-    const i = rows.findIndex((r) => r.filename === next.filename)
-    setEditing(i >= 0 && i < rows.length - 1 ? rows[i + 1].filename : null)
+    onChange(items.map((r) => (r.clientId === next.clientId ? next : r)))
+    const i = rows.findIndex((r) => r.clientId === next.clientId)
+    setEditing(i >= 0 && i < rows.length - 1 ? rows[i + 1].clientId : null)
   }
 
   return (
@@ -104,12 +104,12 @@ export default function ScanReviewTable({ items, onChange, onOpenImage }: Props)
         rowKey={rowKey}
         onChange={(patch) => setQuery((q) => ({ ...q, ...patch }))}
         empty={{ title: REVIEW.emptyTitle, description: REVIEW.emptyDesc }}
-        onRowClick={(r) => setEditing((cur) => (cur === r.filename ? null : r.filename))}
-        renderExpanded={(r) => (r.filename === editing ? (
+        onRowClick={(r) => setEditing((cur) => (cur === r.clientId ? null : r.clientId))}
+        renderExpanded={(r) => (r.clientId === editing ? (
           <ScanRowEditor
-            key={r.filename}
+            key={r.clientId}
             item={r}
-            position={rows.findIndex((x) => x.filename === r.filename) + 1}
+            position={rows.findIndex((x) => x.clientId === r.clientId) + 1}
             count={rows.length}
             onSave={saveRow}
             onCancel={() => setEditing(null)}

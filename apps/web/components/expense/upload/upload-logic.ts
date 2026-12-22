@@ -7,7 +7,7 @@
  */
 import type { ReceiptScanResult, ReceiptInput, SettlementCreateInput } from '../../../lib/expense/types.ts'
 import type { CardType } from '../../../lib/expense/rules.ts'
-import { UPLOAD_ZONE, SCAN_ERROR, WEEKDAY_SHORT, wonText } from '../../../lib/terms/expense-upload.ts'
+import { UPLOAD_ZONE, UPLOAD_LIMIT, SCAN_ERROR, WEEKDAY_SHORT, wonText } from '../../../lib/terms/expense-upload.ts'
 import { fmtNumOr } from '../../../lib/ui/number-format.ts'
 
 /** 동시에 보내는 OCR 요청 수. DARA 와 같다 */
@@ -21,6 +21,18 @@ export const ACCEPT_ATTR = '.png,.jpg,.jpeg,.pdf,.webp,.heic,.heif'
 const ACCEPTED_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'application/pdf', 'image/webp', 'image/heic', 'image/heif'])
 const ACCEPTED_EXT = /\.(png|jpe?g|pdf|webp|heic|heif)$/i
 
+/**
+ * 한 번에 올릴 수 있는 본문 크기. 서버 창구는 15MB 를 받지만 Vercel 서버리스 요청 본문이 4.5MB 에서 끊긴다
+ * 그래서 이보다 큰 사진은 브라우저에서 줄여 올리고, 줄일 수 없는 형식(HEIC PDF)은 그 줄을 실패로 둔다
+ */
+export const UPLOAD_BODY_LIMIT_BYTES = 4 * 1024 * 1024
+/** 줄일 때 긴 변의 최대 픽셀 */
+export const DOWNSCALE_MAX_SIDE = 2400
+/** 줄일 때 차례로 쓰는 JPEG 품질, 앞의 값으로 4MB 를 못 맞추면 다음 값 */
+export const DOWNSCALE_QUALITIES: readonly number[] = [0.85, 0.7, 0.55, 0.4]
+const DECODABLE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp'])
+const DECODABLE_EXT = /\.(png|jpe?g|webp)$/i
+
 /** 초안 보존. 키는 이 제품 이름으로, 기간은 DARA 와 같은 24시간 */
 export const DRAFT_KEY = 'expense_ocr_draft'
 export const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000
@@ -30,6 +42,8 @@ const SAVED_DUPLICATE = '저장된 정산 내역'
 
 /** 검토 표의 한 줄. 실패한 줄은 error 가 있고 표 대신 실패 배너에 선다 */
 export interface ScanItem {
+  /** 줄을 가르는 키 (fileKey). 이름이 같은 다른 파일도 따로 선다 */
+  clientId: string
   filename: string
   useDate: string
   vendorName: string
@@ -54,7 +68,41 @@ export interface ScanItem {
 export type ProgressStatus = 'pending' | 'processing' | 'done' | 'error'
 export interface ProgressItem { filename: string; status: ProgressStatus; error?: string }
 
-export interface FileLike { name: string; size: number; type: string }
+export interface FileLike { name: string; size: number; type: string; lastModified?: number }
+
+/** 파일 하나를 가르는 키. 이름만 보면 다른 폴더의 같은 이름 사진이 한 줄로 합쳐진다 */
+export function fileKey(f: Pick<FileLike, 'name' | 'size' | 'lastModified'>): string {
+  return `${f.name}::${f.size}::${f.lastModified ?? 0}`
+}
+
+/** 초안 보관 키. 같은 브라우저를 다른 사람이 쓰면 남의 초안이 되살아나지 않게 사용자 id 를 붙인다, 모르면 보관하지 않는다 */
+export function draftKeyFor(userId: string | null | undefined): string | null {
+  return userId ? `${DRAFT_KEY}:${userId}` : null
+}
+
+export type UploadPlan = { kind: 'as-is' } | { kind: 'downscale' } | { kind: 'reject'; reason: string }
+
+/** 올리기 전에 할 일. 4MB 이하는 그대로, 넘는 사진(PNG JPG WEBP)은 줄이고, 넘는 HEIC PDF 는 실패 */
+export function uploadPlan(file: FileLike): UploadPlan {
+  if (file.size <= UPLOAD_BODY_LIMIT_BYTES) return { kind: 'as-is' }
+  const decodable = DECODABLE_MIME.has(file.type) || (!file.type && DECODABLE_EXT.test(file.name))
+  return decodable ? { kind: 'downscale' } : { kind: 'reject', reason: UPLOAD_LIMIT.tooLargeToUpload }
+}
+
+/** 긴 변이 max 를 넘으면 비율을 지켜 줄인 크기, 아니면 그대로 */
+export function fitWithin(width: number, height: number, max: number = DOWNSCALE_MAX_SIDE): { width: number; height: number } {
+  const long = Math.max(width, height)
+  if (long <= max || long <= 0) return { width, height }
+  const scale = max / long
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+
+/** 줄인 사진의 이름. 원래 이름의 앞부분을 지키고 확장자만 .jpg */
+export function jpgName(name: string): string {
+  const dot = name.lastIndexOf('.')
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  return `${stem || 'receipt'}.jpg`
+}
 
 /** 받을 수 없는 파일이면 그 사유, 받으면 null */
 export function rejectReason(file: FileLike): string | null {
@@ -64,15 +112,15 @@ export function rejectReason(file: FileLike): string | null {
   return null
 }
 
-/** 새로 고른 파일을 붙인다. 이름과 크기가 같은 파일은 다시 넣지 않는다 */
+/** 새로 고른 파일을 붙인다. 같은 파일(이름 크기 수정 시각)은 다시 넣지 않는다 */
 export function mergeFiles<T extends FileLike>(current: readonly T[], incoming: readonly T[]): { files: T[]; rejected: string[] } {
-  const seen = new Set(current.map((f) => `${f.name}::${f.size}`))
+  const seen = new Set(current.map(fileKey))
   const files = [...current]
   const rejected: string[] = []
   for (const f of incoming) {
     const why = rejectReason(f)
     if (why) { if (!rejected.includes(why)) rejected.push(why); continue }
-    const key = `${f.name}::${f.size}`
+    const key = fileKey(f)
     if (seen.has(key)) continue
     seen.add(key)
     files.push(f)
@@ -102,8 +150,9 @@ export function describeScanError(f: ScanFailure): string {
   return SCAN_ERROR.other(f.status)
 }
 
-export function itemFromScan(filename: string, r: ReceiptScanResult): ScanItem {
+export function itemFromScan(filename: string, r: ReceiptScanResult, clientId: string = filename): ScanItem {
   return {
+    clientId,
     filename,
     useDate: r.useDate ?? '',
     vendorName: r.vendorName ?? '',
@@ -123,8 +172,9 @@ export function itemFromScan(filename: string, r: ReceiptScanResult): ScanItem {
 }
 
 /** 실패 줄. DARA 처럼 업체명 자리에 파일명을 두고 금액은 0 */
-export function failedItem(filename: string, error: string): ScanItem {
+export function failedItem(filename: string, error: string, clientId: string = filename): ScanItem {
   return {
+    clientId,
     filename, useDate: '', vendorName: filename, businessNumber: '',
     totalAmount: 0, vat: 0, serviceCharge: 0, vatCalculated: false,
     cardType: PERSONAL, cardNumber: '', transportFrom: null, transportTo: null,
@@ -153,19 +203,19 @@ function hashSeed(items: readonly ScanItem[]): Map<string, string> {
   return m
 }
 
-/** 추가로 읽은 줄을 붙인다. 이미 있는 파일명은 빼고, 있던 줄의 이미지와도 중복을 본다 */
+/** 추가로 읽은 줄을 붙인다. 이미 있는 파일(clientId)은 빼고, 있던 줄의 이미지와도 중복을 본다 */
 export function mergeAdded(prev: readonly ScanItem[], added: readonly ScanItem[]): ScanItem[] {
-  const names = new Set(prev.map((r) => r.filename))
-  const fresh = added.filter((r) => !names.has(r.filename))
+  const ids = new Set(prev.map((r) => r.clientId))
+  const fresh = added.filter((r) => !ids.has(r.clientId))
   return [...prev, ...markDuplicates(fresh, hashSeed(prev))]
 }
 
-/** 다시 시도한 줄을 파일명으로 바꿔 끼운다. 성공한 줄은 다른 줄과 중복을 다시 본다 */
+/** 다시 시도한 줄을 clientId 로 바꿔 끼운다. 성공한 줄은 다른 줄과 중복을 다시 본다 */
 export function replaceRetried(prev: readonly ScanItem[], retried: readonly ScanItem[]): ScanItem[] {
-  const names = new Set(retried.map((r) => r.filename))
-  const others = prev.filter((r) => !names.has(r.filename))
-  const marked = new Map(markDuplicates(retried, hashSeed(others)).map((r) => [r.filename, r]))
-  return prev.map((r) => marked.get(r.filename) ?? r)
+  const ids = new Set(retried.map((r) => r.clientId))
+  const others = prev.filter((r) => !ids.has(r.clientId))
+  const marked = new Map(markDuplicates(retried, hashSeed(others)).map((r) => [r.clientId, r]))
+  return prev.map((r) => marked.get(r.clientId) ?? r)
 }
 
 export function supplyOf(r: Pick<ScanItem, 'totalAmount' | 'vat' | 'serviceCharge'>): number {
@@ -240,10 +290,23 @@ export function buildSettlementInput(items: readonly ScanItem[], allowDuplicates
   return { cardType, cardNumber: '', nationalProject: nationalDefault, expenseDetail: '', attendees: '', receipts, allowDuplicates }
 }
 
-/** 중복으로 지목된 파일의 선택을 푼다 */
-export function deselectFiles(items: readonly ScanItem[], filenames: readonly string[]): ScanItem[] {
-  const set = new Set(filenames)
-  return items.map((r) => (set.has(r.filename) ? { ...r, selected: false } : r))
+/** 중복으로 지목된 줄(clientId)의 선택을 푼다 */
+export function deselectFiles(items: readonly ScanItem[], clientIds: readonly string[]): ScanItem[] {
+  const set = new Set(clientIds)
+  return items.map((r) => (set.has(r.clientId) ? { ...r, selected: false } : r))
+}
+
+/**
+ * 서버가 409 로 지목한 영수증의 clientId. index 는 보낸 본문(선택된 줄) 안의 순번이다
+ * 파일명으로 찾으면 이름이 같은 다른 줄까지 풀린다
+ */
+export function conflictClientIds(items: readonly ScanItem[], duplicates: readonly { index: number; filename: string }[]): string[] {
+  const sent = selectedItems(items)
+  return duplicates.flatMap((d) => {
+    const hit = sent[d.index]
+    if (hit && hit.filename === d.filename) return [hit.clientId]
+    return sent.filter((r) => r.filename === d.filename).map((r) => r.clientId)
+  })
 }
 
 export function includeDuplicates(items: readonly ScanItem[]): ScanItem[] {
@@ -266,7 +329,10 @@ export function parseDraft(raw: string | null, now: number): ScanItem[] | null {
     if (!Array.isArray(d.results) || d.results.length === 0) return null
     const savedAt = typeof d.savedAt === 'number' ? d.savedAt : 0
     if (now - savedAt > DRAFT_MAX_AGE_MS) return null
-    return d.results.filter((r): r is ScanItem => typeof r === 'object' && r !== null && typeof (r as ScanItem).filename === 'string')
+    return d.results
+      .filter((r): r is ScanItem => typeof r === 'object' && r !== null && typeof (r as ScanItem).filename === 'string')
+      // clientId 가 생기기 전에 보관한 초안은 파일명을 키로 쓴다
+      .map((r) => (typeof r.clientId === 'string' && r.clientId ? r : { ...r, clientId: r.filename }))
   } catch {
     return null
   }
