@@ -36,6 +36,16 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.117',
+    date: '2026-12-22',
+    title: '영수증을 올리면 AI 가 읽어 정산서 엑셀과 영수증 묶음을 만들어 드려요',
+    items: [
+      { kind: 'feature', emoji: '🧾', headline: '영수증 정산 화면이 새로 생겼어요', detail: '영수증 사진이나 PDF 를 여러 장 올리면 날짜, 업체, 금액, 부가세, 카드 구분을 AI 가 읽어 표로 보여 드려요. 지출내역과 참석자만 채우면 정산서 엑셀과 월별 폴더로 묶인 영수증 ZIP 을 바로 받을 수 있어요.' },
+      { kind: 'feature', emoji: '🔁', headline: '같은 영수증을 두 번 정산하지 않게 막아 드려요', detail: '이미 정산한 영수증이나 같은 날 같은 금액의 영수증은 자동으로 빼 두고 알려 드려요. 그래도 넣을지는 직접 고를 수 있어요.' },
+      { kind: 'feature', emoji: '🔒', headline: '내 영수증은 나만 봐요', detail: '영수증 목록과 이미지, 정산서는 올린 사람에게만 보여요. 영수증 정산 화면은 관리자가 접근권한에서 사람이나 조직별로 열어 드려요.' },
+    ],
+  },
+  {
     version: '0.11.116',
     date: '2026-12-19',
     title: '계약서 당사자 칸이 저절로 채워지고, 개발 용역과 제휴 계약서 틀이 새로 갖춰졌어요',
