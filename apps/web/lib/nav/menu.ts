@@ -106,6 +106,8 @@ export const NAV_AUDIENCE: Record<string, NavAudience> = {
   '/ai': 'admin',
   // 소유자 한 사람의 모듈이다. 일반 사용자 메뉴에 띄워 놓고 막으면 죽은 문이 하나 생긴다
   '/trading': 'admin',
+  // 영수증 정산(P0191) — 처음에는 관리자와 접근 권한 화면에서 연 사람만 쓴다 (surfaces.ts defaultAudience admin)
+  '/expense': 'admin',
 }
 
 export function canSeeNav(href: string, isAdmin: boolean): boolean {

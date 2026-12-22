@@ -73,7 +73,8 @@ test('★ 부여가 0건이면 사이드바가 I04 직후와 같다 — 관리�
   ])
   assert.deepEqual(
     SIDEBAR_TOP_LINKS.filter((i) => decideAccess(surfaceOf(i.href)!.key, viewer, []).allowed).map((i) => i.href),
-    ['/home', '/work', '/calendar', '/meeting-notes', '/org'],
+    ['/home', '/work', '/calendar', '/meeting-notes', '/expense', '/org'],
+    // v0.11.117 영수증 정산은 관리자 기본 공개 (surfaces.ts defaultAudience admin)
   )
 })
 

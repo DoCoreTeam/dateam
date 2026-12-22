@@ -56,7 +56,8 @@ const QUICKNAV = 'components/ui/QuickNav.tsx'
 
 /** 이 판 직전(v0.10.360)에 두 화면이 손으로 들고 있던 목록 그대로 */
 const BEFORE = {
-  sidebarTop: ['/home', '/work', '/calendar', '/meeting-notes', '/org'],
+  // v0.11.117 에 `/expense`(영수증 정산) 한 줄을 더했다. 관리자와 접근 권한으로 연 사람에게만 그린다
+  sidebarTop: ['/home', '/work', '/calendar', '/meeting-notes', '/expense', '/org'],
   sidebarGroups: [
     /**
      * v0.10.576 에 `/trading` 한 줄을 더했다. 그때까지는 일부러 안 세웠고

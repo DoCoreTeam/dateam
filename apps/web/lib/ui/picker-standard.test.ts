@@ -57,6 +57,11 @@ const CONVERTED = ['app/admin/access/AccessClient.tsx']
  * 여기 적는 것은 **앞으로도 드롭다운일 자리**다.
  */
 const WHY_SELECT: Readonly<Record<string, string>> = {
+  // 영수증 카드 구분(P0191) — 법인카드 개인카드 둘, lib/terms/expense.ts EXPENSE_CARD_TYPES 가 정한 닫힌 목록이다
+  'components/expense/receipts/ReceiptEditForm.tsx#EXPENSE_CARD_TYPES':
+    '카드 구분 둘(법인카드 개인카드)은 EXPENSE_CARD_TYPES 가 정한 닫힌 목록이다',
+  'components/expense/upload/ScanRowEditor.tsx#EXPENSE_CARD_TYPES':
+    '카드 구분 둘(법인카드 개인카드)은 EXPENSE_CARD_TYPES 가 정한 닫힌 목록이다',
   // 지급 일정(P0184 I12a) — 값은 서버 스키마(contract-payment.ts)가 정한 닫힌 목록이다
   // 칸 정의의 고를 값(P0189 I05) — 지금은 부가세 포함 별도 둘, contract-fields.ts options 가 정한다
   // 템플릿 종류(P0189 I08) — 용역 제휴 비밀유지 셋, lib/terms CONTRACT_TEMPLATE_KIND_KEYS 가 정한다
