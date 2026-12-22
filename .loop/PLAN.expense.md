@@ -1,6 +1,6 @@
 # PLAN newAX: 영수증 정산(DARA)을 teamda 기능으로 붙이고 기존 기록을 김도현 계정으로 옮긴다
 플랜 ID: P0191
-플랜 버전: v0.1.0
+플랜 버전: v0.1.2
 상태: 진행중
 지시: ins_0587
 목표 버전: v0.11.117
@@ -47,7 +47,7 @@
 의존: 없음
 
 ### I02 영수증 정산 규칙 함수
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/lib/expense/rules.ts (신규), apps/web/lib/expense/rules.test.ts (신규), apps/web/package.json
 감사 기준:
@@ -57,7 +57,7 @@
 의존: 없음
 
 ### I03 영수증 OCR 과 이미지 저장
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/lib/expense/ocr.ts (신규), apps/web/lib/expense/storage.ts (신규), apps/web/lib/ai/actor.ts, apps/web/types/database.ts
 감사 기준:
@@ -67,7 +67,7 @@
 의존: I01, I02
 
 ### I04 정산서 엑셀과 ZIP 생성
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/lib/expense/excel.ts (신규), apps/web/lib/expense/excel.test.ts (신규), apps/web/package.json
 감사 기준:
@@ -77,7 +77,7 @@
 의존: I02
 
 ### I05 영수증 정산 창구와 CLI
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/app/api/expense/ (신규), apps/web/lib/expense/service.ts (신규), apps/web/lib/actions/defs/work.ts, apps/web/lib/actions/generated/, packages/teamda-cli/src/generated/spec.json, docs/cli/02-기능대응표.md
 감사 기준:
@@ -88,7 +88,7 @@
 의존: I03, I04
 
 ### I06 메뉴와 접근 권한
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/lib/access/surfaces.ts, apps/web/lib/nav/menu.ts, apps/web/app/(member)/expense/layout.tsx (신규), apps/web/lib/terms/expense.ts (신규)
 감사 기준:
@@ -97,7 +97,7 @@
 의존: I05
 
 ### I07 영수증 정산 화면
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/app/(member)/expense/ (신규), apps/web/components/expense/ (신규)
 감사 기준:
@@ -108,7 +108,7 @@
 의존: I06
 
 ### I08 DARA 기존 기록을 김도현 계정으로 옮김
-상태: 대기
+상태: 통과
 모드: 중량
 범위: scripts/expense/migrate-dara.mjs (신규)
 감사 기준:
@@ -118,7 +118,7 @@
 의존: I05
 
 ### I09 업데이트 내역과 문서
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/lib/changelog/entries.ts, docs/cli/02-기능대응표.md
 감사 기준:
@@ -126,18 +126,52 @@
 - 보안: 해당 없음 근거 기록
 의존: I07, I08
 
+### I09a 보안 보강 (리뷰 H1 H3 M1 M2 M6 M7)
+상태: 통과
+모드: 중량
+범위: supabase/migrations/336_expense_rls_hardening.sql (신규), apps/web/lib/expense/storage.ts, apps/web/lib/expense/ocr.ts, apps/web/app/api/expense/scan/route.ts, apps/web/app/api/expense/images/[hash]/route.ts
+감사 기준:
+- 보안: authenticated 가 expense_ocr_cache 에 쓰지 못함(insert update delete 회수), 캐시 쓰기는 서버만, 사용자 토큰으로 drive_file_id PATCH 가 거부됨을 실측(S6 일부러 깨 보기)
+- 보안: 남의 settlement_id 로 영수증 insert 가 정책에서 거부됨
+- 보안: readReceiptImage 는 영수증정산 폴더 아래 파일만 읽음, 이미지 응답에 sandbox CSP 와 no-store
+- 업로드는 Content-Length 를 먼저 보고 끊음, 매직 바이트 검사, 한도 상수 하나
+의존: I09
+
+### I09b 리뷰 결함 수정 (카드번호 덮어쓰기 HEIC 거절 ZIP 이름 충돌 등)
+상태: 통과
+모드: 경량
+범위: apps/web/lib/expense/service.ts, apps/web/lib/expense/excel.ts, apps/web/components/expense/receipts/ReceiptEditForm.tsx, apps/web/components/expense/upload/ (useUploadFlow upload-logic ScanReviewTable)
+감사 기준:
+- 영수증 하나를 고치면 그 영수증의 카드번호만 바뀜
+- HEIC WEBP 가 서버까지 받아지고, 4MB 넘는 사진은 올리기 전에 줄여 Vercel 본문 한도에 안 걸림
+- 여러 정산을 고른 ZIP 에서 같은 이름 이미지가 덮이지 않음 (시험)
+- 이미지 읽기 실패 건수를 사용자에게 알리고 동시 읽기 상한이 있음
+의존: I09
+
+### I09c 전체 시험 회귀 (사이드바 기준과 드롭다운 기준)
+상태: 통과
+모드: 경량
+범위: apps/web/lib/nav/menu.ts, apps/web/lib/nav/menu.test.ts, apps/web/lib/access/load.test.ts, apps/web/lib/ui/picker-standard.test.ts
+감사 기준:
+- 메뉴 표(canSeeNav)가 /expense 를 관리자 전용으로 보아 접근 판정과 갈리지 않음
+- load menu picker-standard 시험 통과
+- 보안: 메뉴에 그릴지만 정함, 실제 차단은 expense layout 의 canOpen (해당 줄 확인)
+의존: I09b
+
 ### I10 실브라우저 확인
-상태: 대기
+상태: 통과
 모드: 경량
 범위: 없음 (확인만)
 감사 기준:
 - 김도현 계정으로 영수증 목록 125건, 이미지 보기, 정산서 엑셀 ZIP 다운로드가 실브라우저에서 됨
 - 영수증 한 장 업로드부터 검토 저장 정산서 생성까지 실브라우저에서 됨
 - 권한 없는 계정이 /expense 에서 막힘
-의존: I09
+의존: I09a, I09b, I09c
 
 ## 종합 감사
 - (전 항목 통과 후 기록)
 
 ## 변경 이력
 - v0.1.0 (2026-12-21) 최초 작성 (ins_0587)
+- v0.1.1 (2026-12-22) 독립 보안 리뷰 HIGH 3(드라이브 파일 id 위조로 회사 드라이브 임의 읽기 등)과 코드 리뷰 HIGH 2(카드번호 덮어쓰기, HEIC 거절)를 고칠 항목 둘 추가 (audit:I09)
+- v0.1.2 (2026-12-22) 종합 감사 pnpm test 에서 4건 실패(사이드바 기준 3, 드롭다운 기준 1), 메뉴 추가에 따른 기준 갱신 항목 추가 (audit:I10)
