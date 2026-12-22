@@ -59,7 +59,8 @@ async function main() {
   // 1 이미지와 캐시
   const dir = mkdtempSync(path.join(tmpdir(), 'dara-img-'))
   try {
-    execFileSync('sqlite3', [DB, `select writefile('${dir}/' || image_hash, image_bytes) from ocr_cache where image_bytes is not null`])
+    // image_hash 가 파일 경로가 되므로 sha256 16진 64자만 쓴다 ('../' 를 품은 값이 임시 폴더 밖에 쓰지 않게)
+    execFileSync('sqlite3', [DB, `select writefile('${dir}/' || image_hash, image_bytes) from ocr_cache where image_bytes is not null and length(image_hash) = 64 and image_hash not glob '*[^0-9a-f]*'`])
     const have = new Set(readdirSync(dir))
     const { saveReceiptImage } = await jiti.import(path.join(WEB, 'lib/expense/storage.ts'))
     const { data: existing } = await db.from('expense_ocr_cache').select('image_hash, drive_file_id').eq('user_id', userId)
@@ -67,6 +68,7 @@ async function main() {
     const ocrByHash = new Map()
     let uploaded = 0, skipped = 0, noDrive = 0
     for (const c of caches) {
+      if (!/^[0-9a-f]{64}$/.test(String(c.image_hash || ''))) { console.warn('해시 형식이 아닌 캐시 건너뜀'); continue }
       const ocr = JSON.parse(c.ocr_json || '{}')
       ocrByHash.set(c.image_hash, ocr)
       if (known.get(c.image_hash)) { skipped++; continue }
@@ -89,7 +91,7 @@ async function main() {
     // 2 정산
     const sidMap = new Map()
     for (const s of sessions) {
-      const fileId = (String(s.excel_filename || '').match(/_([a-f0-9]{8})\.(xlsx|zip)$/) || [])[1] || ('legacy' + s.id).slice(0, 8)
+      const fileId = (String(s.excel_filename || '').match(/_([a-f0-9]{8})\.(xlsx|zip)$/) || [])[1] || `legacy-${s.id}`
       const { data: ex } = await db.from('expense_settlements').select('id').eq('user_id', userId).eq('file_id', fileId).maybeSingle()
       if (ex) { sidMap.set(s.id, ex.id); continue }
       const { data, error } = await db.from('expense_settlements').insert({

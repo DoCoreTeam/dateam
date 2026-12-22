@@ -203,6 +203,22 @@ export async function ensureFolder(
   return mine
 }
 
+/** 이름으로 폴더 id 를 찾기만 한다 (만들지 않는다). 만든 순서로 돌려준다 */
+export async function findFolderIds(name: string, parentId?: string): Promise<string[]> {
+  const auth = await refreshTokenIfNeeded()
+  const drive = google.drive({ version: 'v3', auth })
+  return listFoldersByName(drive, name, parentId)
+}
+
+/** 파일(또는 폴더)의 부모 폴더 id 들. 휴지통에 있으면 빈 배열 */
+export async function getFileParents(fileId: string): Promise<string[]> {
+  const auth = await refreshTokenIfNeeded()
+  const drive = google.drive({ version: 'v3', auth })
+  const { data } = await drive.files.get({ fileId, fields: 'parents, trashed' })
+  if (data.trashed) return []
+  return (data.parents ?? []).filter((id): id is string => Boolean(id))
+}
+
 // ── 파일 업로드 ──────────────────────────────────────────────
 export async function uploadFile(
   buffer: Buffer,

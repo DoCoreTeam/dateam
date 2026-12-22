@@ -227,9 +227,9 @@ export function settlementFileNames(userName: string, label: '법인' | '개인'
 
 /** ZIP 안 월 폴더 'YYYY-MM/', 사용일시가 없으면 루트 (명세 6.3) */
 export function monthFolder(useDate: string | null | undefined): string {
-  if (!useDate) return ''
+  // ZIP 안 경로가 되므로 'YYYY.MM.' 꼴일 때만 폴더를 만든다 ('../' 같은 값이 경로로 새지 않게)
+  if (!useDate || !/^\d{4}\.\d{2}\./.test(useDate)) return ''
   const parts = useDate.split('.')
-  if (parts.length < 2) return ''
   return `${parts[0]}-${parts[1]}/`
 }
 

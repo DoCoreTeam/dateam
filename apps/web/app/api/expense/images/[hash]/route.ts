@@ -21,8 +21,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ has
       headers: {
         'Content-Type': img.mimeType,
         'Content-Disposition': 'inline',
-        'Cache-Control': 'private, max-age=86400',
+        // 본인 영수증이라도 브라우저와 중간 캐시에 남기지 않는다
+        'Cache-Control': 'private, no-store',
         'X-Content-Type-Options': 'nosniff',
+        // 올라온 파일이 PDF 나 SVG 처럼 스크립트를 품어도 우리 출처로 실행되지 않게 가둔다
+        'Content-Security-Policy': "sandbox; default-src 'none'",
       },
     })
   } catch (e) {

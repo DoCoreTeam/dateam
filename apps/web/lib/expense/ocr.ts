@@ -10,10 +10,14 @@ import 'server-only'
 // 원본은 회사 드라이브에 두고(storage.ts) 캐시에는 파일 id 만 남긴다.
 //
 // 보안 (LOOP.md 7절)
-//   ① 새 데이터를 저장하나 — 예, expense_ocr_cache 에. 부르는 쪽이 준 RLS 클라이언트로만 읽고 써서 본인 행만 닿는다
+//   ① 새 데이터를 저장하나 — 예, expense_ocr_cache 에. 읽기는 부르는 쪽이 준 RLS 클라이언트로 본인 행만 본다
+//      쓰기는 서비스롤로만 한다 (P0191 I09a). 336 에서 authenticated 의 쓰기 권한을 거뒀다:
+//      사용자가 PostgREST 로 drive_file_id 를 남의 드라이브 파일 id 로 바꾸면 이미지 창구로 그 파일을 읽을 수 있었다.
+//      사람 확인은 창구(app/api/expense/scan/route.ts)가 먼저 한다: getUser 로 본인을 확인하고 canOpen canWrite 를 통과한 뒤에만
+//      여기로 오고, user_id 는 그 확인된 userId 하나로 박는다. 남이 준 값으로 user_id 를 정하지 않는다
 //   ② 새 창구를 여나 — 아니다, 창구는 I05 에서 연다
 //   ③ 밖에서 온 값을 다루나 — 예, 업로드 원본. 형식과 크기를 먼저 본다, 모델 응답은 ocr-parse 에서 형을 바로잡는다
-//   서비스롤은 관리자 설정의 모델 이름 하나를 읽을 때만 쓴다 (lib/meeting/ask-run.ts 와 같은 방식)
+//   서비스롤은 관리자 설정의 모델 이름 읽기와 위 캐시 쓰기에만 쓴다 (lib/meeting/ask-run.ts 와 같은 방식)
 
 import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -23,9 +27,17 @@ import { DEFAULT_GEMINI_MODEL } from '@/lib/ai/gemini-model'
 import { messageFor, resolveProviderKey } from '@/lib/ai/provider-key-source'
 import { BudgetDeniedError } from '@/lib/ai/budget'
 import { saveReceiptImage } from './storage.ts'
-import { fromCachedJson, parseReceiptJson, toCacheJson, type ParsedReceipt, type ReceiptOcr } from './ocr-parse.ts'
+import { fromCachedJson, parseReceiptJson, toCacheJson, RECEIPT_PARSE_ERROR, type ParsedReceipt, type ReceiptOcr } from './ocr-parse.ts'
 
 export type { ReceiptOcr } from './ocr-parse.ts'
+
+/** 사람에게 그대로 보여도 되는 말. 이 밖의 오류는 부르는 쪽이 일반 문구로 바꾼다 (내부 구조를 싣지 않는다) */
+export class ExpenseUserError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ExpenseUserError'
+  }
+}
 
 /** 받는 형식. DARA 는 png jpg pdf 를 받았다, 휴대폰 사진(webp heic)도 Gemini 가 읽는다 */
 export const RECEIPT_MIME_OK: readonly string[] = [
@@ -97,8 +109,9 @@ export const RECEIPT_OCR_PROMPT = `영수증 이미지에서 정확하게 데이
 - JSON만 반환, 다른 텍스트 금지`
 
 export interface ScanReceiptInput {
-  /** 로그인한 사람의 RLS 클라이언트. 캐시는 이 클라이언트로만 읽고 쓴다 */
+  /** 로그인한 사람의 RLS 클라이언트. 캐시 읽기에 쓴다 (쓰기는 서비스롤, userId 로 박는다) */
   db: SupabaseClient
+  /** 창구가 getUser 로 확인한 본인 id. 캐시 쓰기의 user_id 는 이 값만 쓴다 */
   userId: string
   userName: string
   fileName: string
@@ -118,12 +131,12 @@ export function imageHashOf(bytes: Buffer): string {
 }
 
 function assertReceiptFile(input: ScanReceiptInput): void {
-  if (!input.bytes || input.bytes.length === 0) throw new Error('빈 파일입니다. 영수증 파일을 다시 골라 주세요.')
+  if (!input.bytes || input.bytes.length === 0) throw new ExpenseUserError('빈 파일입니다. 영수증 파일을 다시 골라 주세요.')
   if (input.bytes.length > RECEIPT_MAX_BYTES) {
-    throw new Error(`${input.fileName} 은(는) 너무 큽니다. 15MB 이하로 줄여 주세요.`)
+    throw new ExpenseUserError(`${input.fileName} 은(는) 너무 큽니다. 15MB 이하로 줄여 주세요.`)
   }
   if (!RECEIPT_MIME_OK.includes(input.mimeType)) {
-    throw new Error(`${input.fileName} 은(는) 읽을 수 없는 형식입니다. PNG, JPG, PDF 로 올려 주세요.`)
+    throw new ExpenseUserError(`${input.fileName} 은(는) 읽을 수 없는 형식입니다. PNG, JPG, WEBP, HEIC, PDF 로 올려 주세요.`)
   }
 }
 
@@ -156,33 +169,33 @@ async function configuredModel(): Promise<string> {
 }
 
 /** AI 실패를 사용자가 읽을 말로 (API 내부 문구를 싣지 않는다) */
-function friendlyAiError(e: unknown): Error {
-  if (e instanceof BudgetDeniedError) return new Error(e.userMessage)
+function friendlyAiError(e: unknown): ExpenseUserError {
+  if (e instanceof BudgetDeniedError) return new ExpenseUserError(e.userMessage)
   if (e instanceof GeminiCallError) {
     switch (e.reason) {
       case 'auth':
-        return new Error('AI 키가 거부됐습니다. 관리자 설정의 AI 키를 확인해 주세요.')
+        return new ExpenseUserError('AI 키가 거부됐습니다. 관리자 설정의 AI 키를 확인해 주세요.')
       case 'quota':
-        return new Error('AI 요청 한도를 넘었습니다. 1~2분 뒤 다시 시도하고, 계속되면 관리자 설정의 AI 키와 결제 등급을 확인해 주세요.')
+        return new ExpenseUserError('AI 요청 한도를 넘었습니다. 1~2분 뒤 다시 시도하고, 계속되면 관리자 설정의 AI 키와 결제 등급을 확인해 주세요.')
       case 'no_model':
-        return new Error('설정된 AI 모델을 쓸 수 없습니다. 관리자 설정의 AI 모델을 확인해 주세요.')
+        return new ExpenseUserError('설정된 AI 모델을 쓸 수 없습니다. 관리자 설정의 AI 모델을 확인해 주세요.')
       case 'timeout':
-        return new Error('영수증을 읽는 데 시간이 너무 걸렸습니다. 잠시 뒤 다시 시도해 주세요.')
+        return new ExpenseUserError('영수증을 읽는 데 시간이 너무 걸렸습니다. 잠시 뒤 다시 시도해 주세요.')
       case 'bad_json':
       case 'truncated':
-        return new Error('AI 가 영수증 내용을 형식에 맞게 돌려주지 않았습니다. 다시 시도하거나 관리자 설정의 AI 모델을 확인해 주세요.')
+        return new ExpenseUserError('AI 가 영수증 내용을 형식에 맞게 돌려주지 않았습니다. 다시 시도하거나 관리자 설정의 AI 모델을 확인해 주세요.')
       default:
-        return new Error('AI 가 영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+        return new ExpenseUserError('AI 가 영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
     }
   }
   console.error('[expense/ocr] 예상 못 한 실패:', e)
-  return new Error('영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
+  return new ExpenseUserError('영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
 }
 
 async function runOcr(input: ScanReceiptInput): Promise<ParsedReceipt> {
   const choice = await resolveProviderKey('gemini')
   if (!choice.apiKey) {
-    throw new Error(messageFor(choice) ?? 'AI 키가 없어 영수증을 읽을 수 없습니다. 관리자 설정의 AI 키를 확인해 주세요.')
+    throw new ExpenseUserError(messageFor(choice) ?? 'AI 키가 없어 영수증을 읽을 수 없습니다. 관리자 설정의 AI 키를 확인해 주세요.')
   }
   const model = await configuredModel()
   let raw: unknown
@@ -206,7 +219,17 @@ async function runOcr(input: ScanReceiptInput): Promise<ParsedReceipt> {
   } catch (e) {
     throw friendlyAiError(e)
   }
-  return parseReceiptJson(raw)
+  try {
+    return parseReceiptJson(raw)
+  } catch (e) {
+    // ocr-parse 가 던지는 것은 RECEIPT_PARSE_ERROR 한 가지, 사람에게 보일 말이다
+    throw new ExpenseUserError(e instanceof Error && e.message ? e.message : RECEIPT_PARSE_ERROR)
+  }
+}
+
+/** 캐시 쓰기 전용 서비스롤 클라이언트. 사람 확인은 창구가 이미 했다 (머리 주석 ①) */
+function cacheWriter(): SupabaseClient {
+  return createAdminClient() as unknown as SupabaseClient
 }
 
 /** 원본을 드라이브에 올리고 캐시 행의 빈 파일 id 를 채운다. 실패해도 OCR 결과는 돌려준다 */
@@ -218,7 +241,7 @@ async function ensureDriveCopy(input: ScanReceiptInput, imageHash: string): Prom
     console.warn(`[expense/ocr] 원본 보관 못 함(${saved.reason ?? 'unknown'}): ${imageHash}`)
     return null
   }
-  const { error } = await input.db
+  const { error } = await cacheWriter()
     .from(CACHE_TABLE)
     .update({ drive_file_id: saved.fileId })
     .eq('user_id', input.userId)
@@ -244,7 +267,7 @@ export async function scanReceipt(input: ScanReceiptInput): Promise<ScanReceiptR
   const value = await runOcr(input)
 
   // 같은 원본이 동시에 들어와도 먼저 쓴 ocr_json 을 지킨다 (명세 1.4 UPSERT 규칙)
-  const { error } = await input.db.from(CACHE_TABLE).upsert(
+  const { error } = await cacheWriter().from(CACHE_TABLE).upsert(
     {
       user_id: input.userId,
       image_hash: imageHash,
