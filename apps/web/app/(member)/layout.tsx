@@ -18,7 +18,7 @@ import { getRoutineWeeklyStatus } from './routine/actions'
 import { getTodayPlannedCount } from './daily/actions'
 import { countMyOpenDeptTasks } from './dept-tasks/actions'
 import { cookies, headers } from 'next/headers'
-import { Home, Briefcase, Inbox, CalendarDays, NotebookPen, DollarSign, Tag, Network, Sparkles, Handshake, Radar, FileSearch, CandlestickChart } from 'lucide-react'
+import { Home, Briefcase, Inbox, CalendarDays, NotebookPen, DollarSign, Tag, Network, Sparkles, Handshake, Radar, FileSearch, CandlestickChart, Receipt } from 'lucide-react'
 import type { Profile } from '@/types/database'
 import SWRProvider from './SWRProvider'
 import { SIDEBAR_TOP_LINKS, SIDEBAR_GROUP_LINKS, type MenuLink } from '@/lib/nav/menu'
@@ -48,6 +48,7 @@ const SIDEBAR_ICON: Record<string, React.ReactNode> = {
   '/work': <Briefcase size={16} />,
   '/calendar': <CalendarDays size={16} />,
   '/meeting-notes': <NotebookPen size={16} />,
+  '/expense': <Receipt size={16} />,
   '/org': <Network size={16} />,
   '/crm': <Handshake size={16} />,
   '/ci': <Radar size={16} />,

@@ -115,6 +115,14 @@ export const SURFACES: readonly Surface[] = [
   { key: 'weekly-report', href: '/weekly-report', group: 'basic', defaultAudience: 'all' },
   { key: 'calendar', href: '/calendar', group: 'basic', defaultAudience: 'all' },
   { key: 'meeting-notes', href: '/meeting-notes', group: 'basic', defaultAudience: 'all' },
+  /**
+   * 영수증 정산 (DARA 이식, P0191). 사람마다 자기 영수증만 보지만(RLS) 회사 AI 키와 드라이브를 쓰므로
+   * 처음에는 관리자만 연다. 쓸 사람은 관리자가 접근권한 화면에서 사람이나 조직 단위로 열어 준다.
+   */
+  {
+    key: 'expense', href: '/expense', group: 'basic', defaultAudience: 'admin',
+    gatedToday: 'app/(member)/expense/layout.tsx 가 canOpen 으로 막는다, 처음에는 관리자가 연 사람만 쓴다',
+  },
   { key: 'org', href: '/org', group: 'basic', defaultAudience: 'all' },
   { key: 'routine', href: '/routine', group: 'basic', defaultAudience: 'all' },
   { key: 'kpi', href: '/kpi', group: 'basic', defaultAudience: 'all' },

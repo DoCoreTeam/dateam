@@ -15,6 +15,10 @@ export {
 } from './action.ts'
 
 export {
+  EXPENSE_SCREEN, EXPENSE_FIELD, EXPENSE_CARD_TYPES, EXPENSE_NO_NATIONAL_PROJECT,
+} from './expense.ts'
+
+export {
   ENTITY, SURFACE_LABEL, SERVICE_LABEL, TRADING_NAV_LABEL, count, countOnly,
   type EntityKey, type EntityMeta, type Counter, type ServiceKey, type SurfaceKey,
 } from './entity.ts'

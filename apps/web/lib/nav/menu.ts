@@ -17,7 +17,7 @@
  * 여기 있는 것은 **이름과 주소**뿐이다.
  */
 
-import { SERVICE_LABEL } from '../terms/index.ts'
+import { SERVICE_LABEL, EXPENSE_SCREEN } from '../terms/index.ts'
 import { surfaceByKey, surfaceOf } from '../access/surfaces.ts'
 
 /**
@@ -31,6 +31,7 @@ export const NAV_LABEL: Record<string, string> = {
   '/work': '업무',
   '/calendar': '캘린더',
   '/meeting-notes': '회의노트',
+  '/expense': EXPENSE_SCREEN.root,
   '/org': '조직도',
   '/pricing/gpu': 'GPU 관리',
   '/pricing/catalog': '판매가격표',
@@ -224,6 +225,7 @@ const SIDEBAR_TOP: readonly MenuEntry[] = [
   { surface: 'work', match: ['/daily', '/dept-tasks', '/weekly-report', '/work'] },
   { surface: 'calendar' },
   { surface: 'meeting-notes' },
+  { surface: 'expense' },
   { surface: 'org' },
 ]
 
