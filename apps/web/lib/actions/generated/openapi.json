@@ -32171,6 +32171,176 @@
     }
    }
   },
+  "/expense/receipts/{id}": {
+   "delete": {
+    "operationId": "work.expense.receipt-delete",
+    "summary": "영수증을 지운다 (정산서의 마지막 장이면 정산서도)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense receipt-delete",
+    "x-scope": "delete",
+    "x-kind": "route",
+    "x-internal": "/api/expense/receipts/{id}",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   },
+   "patch": {
+    "operationId": "work.expense.receipt-update",
+    "summary": "영수증 칸을 고친다 (준 칸만)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense receipt-update",
+    "x-scope": "write",
+    "x-kind": "route",
+    "x-internal": "/api/expense/receipts/{id}",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true,
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "attendees": {
+          "type": "string"
+         },
+         "businessNumber": {
+          "type": "string"
+         },
+         "cardNumber": {
+          "type": "string"
+         },
+         "cardType": {
+          "type": "string",
+          "enum": [
+           "법인카드",
+           "개인카드"
+          ]
+         },
+         "expenseDetail": {
+          "type": "string"
+         },
+         "nationalProject": {
+          "type": "string"
+         },
+         "serviceCharge": {
+          "type": "number"
+         },
+         "totalAmount": {
+          "type": "number"
+         },
+         "useDate": {
+          "type": "string"
+         },
+         "vat": {
+          "type": "number"
+         },
+         "vendorName": {
+          "type": "string"
+         }
+        },
+        "additionalProperties": false
+       }
+      }
+     }
+    }
+   }
+  },
   "/meeting-notes/{id}": {
    "delete": {
     "operationId": "work.meeting-note.rm",
@@ -44840,6 +45010,368 @@
     "x-query-complete": true
    }
   },
+  "/expense/images/{hash}": {
+   "get": {
+    "operationId": "work.expense.image",
+    "summary": "본인 영수증 원본 이미지 (드라이브에서 읽어 그대로 보낸다)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense image",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/images/{hash}",
+    "parameters": [
+     {
+      "name": "hash",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   }
+  },
+  "/expense/receipts": {
+   "get": {
+    "operationId": "work.expense.receipt-list",
+    "summary": "본인 영수증 전부 (사용일시 최신순, 거르기는 화면이 한다)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense receipt-list",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/receipts",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   }
+  },
+  "/expense/settlements": {
+   "get": {
+    "operationId": "work.expense.settlement-list",
+    "summary": "최근 정산서 목록",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense settlement-list",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/settlements",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   },
+   "post": {
+    "operationId": "work.expense.settlement-create",
+    "summary": "검토한 영수증으로 정산서를 만든다 (중복이면 409)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense settlement-create",
+    "x-scope": "write",
+    "x-kind": "route",
+    "x-internal": "/api/expense/settlements",
+    "parameters": [
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "201": {
+      "description": "만들어짐"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true,
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "allowDuplicates": {
+          "type": "boolean"
+         },
+         "attendees": {
+          "type": "string"
+         },
+         "cardNumber": {
+          "type": "string"
+         },
+         "cardType": {
+          "type": "string",
+          "enum": [
+           "법인카드",
+           "개인카드"
+          ]
+         },
+         "expenseDetail": {
+          "type": "string"
+         },
+         "nationalProject": {
+          "type": "string"
+         },
+         "receipts": {
+          "type": "array",
+          "items": {
+           "type": "object"
+          }
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "receipts"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/expense/settlements/{id}/excel-export": {
+   "get": {
+    "operationId": "work.expense.settlement-excel-export",
+    "summary": "export — 정산서 엑셀을 내려받는다",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense settlement-excel-export",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/settlements/{id}/excel-export",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   }
+  },
+  "/expense/settlements/{id}/zip-export": {
+   "get": {
+    "operationId": "work.expense.settlement-zip-export",
+    "summary": "export — 정산서 묶음(엑셀과 영수증 이미지)을 내려받는다",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense settlement-zip-export",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/settlements/{id}/zip-export",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   }
+  },
+  "/expense/stats": {
+   "get": {
+    "operationId": "work.expense.stats",
+    "summary": "영수증 건수와 합계 (법인 개인, 이번 달)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense stats",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/stats",
+    "parameters": [],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true
+   }
+  },
   "/files/drive/{fileId}": {
    "get": {
     "operationId": "work.file.drive-get",
@@ -56887,6 +57419,158 @@
     }
    }
   },
+  "/expense/receipts/export": {
+   "post": {
+    "operationId": "work.expense.receipt-export",
+    "summary": "고른 영수증으로 즉석 정산서(엑셀 또는 묶음)를 내려받는다",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense receipt-export",
+    "x-scope": "read",
+    "x-kind": "route",
+    "x-internal": "/api/expense/receipts/export",
+    "parameters": [
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "201": {
+      "description": "만들어짐"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true,
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "format": {
+          "type": "string",
+          "enum": [
+           "excel",
+           "zip"
+          ]
+         },
+         "receiptIds": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "additionalProperties": false,
+        "required": [
+         "format",
+         "receiptIds"
+        ]
+       }
+      }
+     }
+    }
+   }
+  },
+  "/expense/scan": {
+   "post": {
+    "operationId": "work.expense.scan",
+    "summary": "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64)",
+    "tags": [
+     "work"
+    ],
+    "x-cli": "work expense scan",
+    "x-scope": "write",
+    "x-kind": "route",
+    "x-internal": "/api/expense/scan",
+    "parameters": [
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "201": {
+      "description": "만들어짐"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true,
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object"
+       }
+      }
+     }
+    }
+   }
+  },
   "/files/drive/upload": {
    "post": {
     "operationId": "work.file.drive-upload",
@@ -61040,5 +61724,5 @@
    }
   }
  },
- "x-spec-hash": "3387f5c8b49df01c"
+ "x-spec-hash": "62e03129a4fffd72"
 }
