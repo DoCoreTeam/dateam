@@ -89,8 +89,10 @@
 /* 검토 */
 .addPanel { padding: var(--space-3); border-radius: var(--radius); border: var(--border-w) solid var(--border-color); background: var(--surface-subtle); display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-3); }
 .banner { padding: var(--space-3) var(--space-4); border-radius: var(--radius); font-size: var(--fs-sm); }
-.bannerWarn { background: var(--warning-bg); border: var(--border-w) solid var(--warning-border); color: var(--warning-fg); }
-.bannerDanger { background: var(--danger-bg); border: var(--border-w) solid var(--danger-border); color: var(--danger-fg); }
+.bannerWarn { background: var(--warning-bg); border: var(--border-w) solid var(--warning-border); color: var(--text); }
+.bannerWarn svg { color: var(--warning); }
+.bannerDanger { background: var(--danger-bg); border: var(--border-w) solid var(--danger-border); color: var(--text); }
+.bannerDanger svg { color: var(--danger); }
 .bannerHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-weight: 600; }
 .bannerList { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); }
 
@@ -106,8 +108,8 @@
 .dim { opacity: 0.6; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .weekend { color: var(--danger); font-weight: 600; }
-.chipWarn { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--warning-bg); color: var(--warning-fg); border: var(--border-w) solid var(--warning-border); }
-.chipOk { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--success-bg); color: var(--success-fg); border: var(--border-w) solid var(--success-border); }
+.chipWarn { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--warning-bg); color: var(--warning); border: var(--border-w) solid var(--warning-border); }
+.chipOk { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--success-bg); color: var(--success); border: var(--border-w) solid var(--success-border); }
 
 .totalRow {
   display: flex; justify-content: flex-end; gap: var(--space-4); flex-wrap: wrap;
@@ -142,7 +144,7 @@
 .dupList { list-style: none; margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; display: flex; flex-direction: column; }
 .dupItem { padding: var(--space-2) 0; border-bottom: var(--border-w) solid var(--border-subtle); }
 .dupItem p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dupContent { color: var(--warning-fg); margin-left: var(--space-1); }
+.dupContent { color: var(--warning); margin-left: var(--space-1); }
 
 /* 완료 */
 .done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-3); padding: var(--space-8, 3rem) var(--space-4); }
@@ -155,6 +157,9 @@
   display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4);
   border-radius: var(--radius); box-shadow: var(--shadow-modal); font-size: var(--fs-sm);
 }
-.toastSuccess { background: var(--success-bg); border: var(--border-w) solid var(--success-border); color: var(--success-fg); }
-.toastError { background: var(--danger-bg); border: var(--border-w) solid var(--danger-border); color: var(--danger-fg); }
-.toastInfo { background: var(--info-bg); border: var(--border-w) solid var(--info-border); color: var(--info-fg); }
+.toastSuccess { background: var(--success-bg); border: var(--border-w) solid var(--success-border); color: var(--text); }
+.toastSuccess svg { color: var(--success); }
+.toastError { background: var(--danger-bg); border: var(--border-w) solid var(--danger-border); color: var(--text); }
+.toastError svg { color: var(--danger); }
+.toastInfo { background: var(--info-bg); border: var(--border-w) solid var(--info-border); color: var(--text); }
+.toastInfo svg { color: var(--info); }
