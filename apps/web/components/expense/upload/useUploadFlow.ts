@@ -14,10 +14,10 @@ import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR, RESCAN } from '@/lib/ter
 import {
   SCAN_CONCURRENCY, DRAFT_KEY, runPool, itemFromScan, failedItem, markDuplicates, mergeAdded, replaceRetried,
   missingExpenseCount, buildSettlementInput, deselectFiles, conflictClientIds, parseDraft, serializeDraft, selectedItems,
-  draftKeyFor, fileKey, rescanSource, applyRescan,
+  draftKeyFor, fileKey, rescanSource, applyRescan, createScanHold, retimeWaiting,
   type ScanItem, type ProgressItem,
 } from './upload-logic'
-import { scanFile, createSettlement } from './api-client'
+import { scanFile, scanFileWithHold, createSettlement } from './api-client'
 import type { ToastKind } from './UploadToast'
 
 export type Step = 'upload' | 'processing' | 'review' | 'done'
@@ -26,14 +26,23 @@ export interface DoneInfo { settlementId: string; excelFilename: string; zipFile
 interface BatchState { progress: ProgressItem[]; done: number }
 const EMPTY_BATCH: BatchState = { progress: [], done: 0 }
 
-/** 파일 여러 장을 넷씩 읽는다. 진행은 onBatch 로 알리고 결과는 원래 순서로 돌려준다 */
+/**
+ * 파일 여러 장을 넷씩 읽는다. 진행은 onBatch 로 알리고 결과는 원래 순서로 돌려준다.
+ * AI 분당 한도에 걸리면 흐름 전체가 한 멈춤을 따라 기다렸다 다시 보낸다 (I04f)
+ */
 async function scanBatch(files: File[], onBatch: (b: BatchState) => void, cancel: { cancelled: boolean; ctrl: AbortController }): Promise<ScanItem[]> {
-  const progress: ProgressItem[] = files.map((f) => ({ filename: f.name, status: 'pending' }))
+  let progress: ProgressItem[] = files.map((f) => ({ filename: f.name, status: 'pending' }))
   let done = 0
   const emit = () => onBatch({ progress: [...progress], done })
+  const hold = createScanHold((until) => { progress = retimeWaiting(progress, until); emit() })
   emit()
-  return runPool(files, async (file) => {
-    const out = await scanFile(file, cancel.ctrl.signal)
+  return runPool(files, async (file, i) => {
+    const out = await scanFileWithHold(file, cancel.ctrl.signal, hold, (waiting) => {
+      progress[i] = waiting
+        ? { ...progress[i], status: 'waiting', waitUntil: hold.until() }
+        : { ...progress[i], status: 'processing', waitUntil: undefined }
+      emit()
+    })
     return out.ok ? itemFromScan(file.name, out.data, fileKey(file)) : failedItem(file.name, out.error, fileKey(file))
   }, {
     concurrency: SCAN_CONCURRENCY,

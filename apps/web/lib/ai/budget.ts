@@ -21,6 +21,7 @@
 // 「한도 초과」한 마디는 사람이 할 일을 못 정하게 한다 — 기다릴지 설정을 바꿀지 모른다.
 
 import { kstDateKey, addKstDays, kstWallToIso } from '../datetime/kst.ts'
+import { featureLabel } from '../system-log/labels.ts'
 
 /** 한 기능의 상한. DB(ai_call_budget)에서 온다 — env 에 새 값을 두지 않는다 */
 export interface BudgetLimit {
@@ -109,6 +110,16 @@ export function pickLimit(
 }
 
 /** 오늘이 끝나고 한도가 되살아나는 시각 (한국시간 자정) */
+/**
+ * 문구에 넣을 기능 이름. 받아 주는 줄('*')은 기능 하나가 아니라 전체 기본값이라 이름을 빼고,
+ * 그 밖에는 사람이 부르는 이름(lib/system-log/labels.ts)을 쓴다. 뒤에 띄어쓰기를 붙여 돌려준다
+ */
+export function budgetFeaturePrefix(feature: string): string {
+  const f = (feature ?? '').trim()
+  if (!f || f === BUDGET_FALLBACK_KEY) return ''
+  return `${featureLabel(f)} `
+}
+
 export function nextDailyResetIso(now: Date = new Date()): string {
   return kstWallToIso(addKstDays(kstDateKey(now.toISOString()), 1), '00:00')
 }
@@ -134,7 +145,7 @@ export function decideBudget(
     return {
       allowed: false,
       reason: 'disabled',
-      message: `${limit.feature} 의 AI 사용이 꺼져 있습니다. 관리자 설정에서 켜 주세요.`,
+      message: `${budgetFeaturePrefix(limit.feature)}AI 사용이 꺼져 있습니다. 관리자 설정에서 켜 주세요.`,
       retryAtIso: nextDailyResetIso(now),
       usedToday: usage.usedToday,
       dailyLimit: limit.dailyLimit,
@@ -147,7 +158,7 @@ export function decideBudget(
       allowed: false,
       reason: 'daily',
       message:
-        `AI 하루 한도 소진 · ${limit.feature} 오늘 ${usage.usedToday}/${limit.dailyLimit}회 — `
+        `AI 하루 한도 소진 · ${budgetFeaturePrefix(limit.feature)}오늘 ${usage.usedToday}/${limit.dailyLimit}회, `
         + '내일 0시에 다시 됩니다. 더 필요하면 관리자 설정에서 한도를 올려 주세요.',
       retryAtIso,
       usedToday: usage.usedToday,
@@ -167,7 +178,7 @@ export function decideBudget(
       allowed: false,
       reason: 'per_minute',
       message:
-        `AI 분당 한도 · ${limit.feature} 방금 ${usage.usedLastMinute}/${limit.perMinuteLimit}회 — `
+        `AI 분당 한도 · ${budgetFeaturePrefix(limit.feature)}방금 ${usage.usedLastMinute}/${limit.perMinuteLimit}회, `
         + `${waitSec}초 뒤에 다시 됩니다.`,
       retryAtIso: retryAt.toISOString(),
       usedToday: usage.usedToday,

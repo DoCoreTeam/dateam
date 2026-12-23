@@ -37,8 +37,15 @@ export type { ReceiptOcr } from './ocr-parse.ts'
 
 /** 사람에게 그대로 보여도 되는 말. 이 밖의 오류는 부르는 쪽이 일반 문구로 바꾼다 (내부 구조를 싣지 않는다) */
 export class ExpenseUserError extends Error {
-  constructor(message: string) {
+  /**
+   * AI 한도에 걸려 안 보낸 것이면 그 사유와 풀리는 시각. 화면이 분당 한도를 기다렸다 다시 보내는 데 쓴다 (I04f)
+   * 한도 판정 자체는 lib/ai/budget.ts 가 하고 여기는 옮기기만 한다
+   */
+  readonly budget: { reason: 'daily' | 'per_minute' | 'disabled'; retryAtIso: string } | null
+
+  constructor(message: string, budget: ExpenseUserError['budget'] = null) {
     super(message)
+    this.budget = budget
     this.name = 'ExpenseUserError'
   }
 }
@@ -179,7 +186,7 @@ async function configuredModel(): Promise<string> {
 
 /** AI 실패를 사용자가 읽을 말로 (API 내부 문구를 싣지 않는다) */
 function friendlyAiError(e: unknown): ExpenseUserError {
-  if (e instanceof BudgetDeniedError) return new ExpenseUserError(e.userMessage)
+  if (e instanceof BudgetDeniedError) return new ExpenseUserError(e.userMessage, { reason: e.reason, retryAtIso: e.retryAtIso })
   if (e instanceof GeminiCallError) {
     // 이미지 자체 오류(bad_input)와 차단(blocked)은 공통 호출기가 모델을 돌리지 않고 바로 끝낸 것이다
     return new ExpenseUserError(ocrFailureMessage(e.reason, e.blockReason))

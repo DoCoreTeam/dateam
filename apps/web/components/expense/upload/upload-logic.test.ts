@@ -8,8 +8,10 @@ import {
   fileKey, conflictClientIds, draftKeyFor, uploadPlan, fitWithin, jpgName, UPLOAD_BODY_LIMIT_BYTES, DRAFT_KEY,
   fitWidth, pdfPageScale, stackedSize, PDF_MAX_PAGES,
   scanEndpoint, ocrFieldsChanged, markEdited, needsRescanConfirm, rescanSource, applyRescan,
+  budgetDenialOf, budgetHoldUntil, nextBudgetHold, waitSecondsLeft, createScanHold, retimeWaiting,
+  BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS, BUDGET_MAX_WAITS, type ScanClock, type ProgressItem,
 } from './upload-logic.ts'
-import { UPLOAD_LIMIT, UPLOAD_ZONE } from '../../../lib/terms/expense-upload.ts'
+import { UPLOAD_LIMIT, UPLOAD_ZONE, SCAN_PROGRESS } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
 
 const EM_DASH = String.fromCharCode(0x2014)
@@ -325,4 +327,114 @@ test('다시 읽은 줄은 다른 줄과 중복을 다시 보고, 중복이 아�
   assert.equal(kept[1].selected, false)
   // 없는 줄 키면 그대로
   assert.deepEqual(applyRescan([a], 'zz', a), [a])
+})
+
+
+// ── AI 한도 대기 (I04f) ─────────────────────────────────
+
+test('한도 거절 판정: 429 와 reason 이 맞을 때만, 시각은 읽을 수 있을 때만', () => {
+  const at = '2026-12-23T03:00:31.000Z'
+  assert.deepEqual(budgetDenialOf(429, { error: 'x', reason: 'per_minute', retryAt: at }), { reason: 'per_minute', retryAtMs: Date.parse(at) })
+  assert.deepEqual(budgetDenialOf(429, { error: 'x', reason: 'daily', retryAt: 'bad' }), { reason: 'daily', retryAtMs: null })
+  // 예전 모양(400 과 문구만)이나 다른 429 는 한도 거절로 안 본다
+  assert.equal(budgetDenialOf(400, { error: 'AI 분당 한도', reason: 'per_minute', retryAt: at }), null)
+  assert.equal(budgetDenialOf(429, { error: 'x' }), null)
+  assert.equal(budgetDenialOf(429, { error: 'x', reason: 'disabled' }), null)
+  assert.equal(budgetDenialOf(429, null), null)
+})
+
+test('분당 한도만 기다린다, 하루 한도는 기다리지 않고 실패로 둔다', () => {
+  const now = 1_000_000
+  assert.equal(budgetHoldUntil({ reason: 'per_minute', retryAtMs: now + 31_000 }, now), now + 31_000 + BUDGET_WAIT_MARGIN_MS)
+  assert.equal(budgetHoldUntil({ reason: 'daily', retryAtMs: now + 3_600_000 }, now), null)
+  assert.equal(budgetHoldUntil(null, now), null)
+  assert.equal(budgetHoldUntil(undefined, now), null)
+})
+
+test('기다림은 시각이 지났으면 여유만큼, 시각이 없으면 60초, 아무리 길어도 상한까지', () => {
+  const now = 5_000_000
+  assert.equal(budgetHoldUntil({ reason: 'per_minute', retryAtMs: now - 5_000 }, now), now + BUDGET_WAIT_MARGIN_MS)
+  assert.equal(budgetHoldUntil({ reason: 'per_minute', retryAtMs: null }, now), now + 60_000 + BUDGET_WAIT_MARGIN_MS)
+  assert.equal(budgetHoldUntil({ reason: 'per_minute', retryAtMs: now + 10 * 60_000 }, now), now + BUDGET_WAIT_MAX_MS)
+})
+
+test('다시 보내는 횟수에 상한이 있다, 넘으면 서버 문구로 실패한다', () => {
+  const d = { reason: 'per_minute' as const, retryAtMs: 2_000 }
+  assert.notEqual(nextBudgetHold(d, 0, 1_000), null)
+  assert.notEqual(nextBudgetHold(d, BUDGET_MAX_WAITS - 1, 1_000), null)
+  assert.equal(nextBudgetHold(d, BUDGET_MAX_WAITS, 1_000), null)
+})
+
+test('남은 초는 올림하고 지나면 0', () => {
+  assert.equal(waitSecondsLeft(10_500, 10_000), 1)
+  assert.equal(waitSecondsLeft(41_000, 10_000), 31)
+  assert.equal(waitSecondsLeft(9_000, 10_000), 0)
+})
+
+function fakeClock(start = 0): ScanClock & { t: number; slept: number[] } {
+  const c = {
+    t: start,
+    slept: [] as number[],
+    now: () => c.t,
+    sleep: async (ms: number) => { c.slept.push(ms); c.t += ms },
+  }
+  return c
+}
+
+test('★ 멈춤은 흐름에 하나: 가장 늦은 시각만 지키고, 기다리는 사이 늘어나면 늘어난 만큼 더 기다린다', async () => {
+  const clock = fakeClock(0)
+  const seen: number[] = []
+  const hold = createScanHold((u) => seen.push(u), clock)
+  hold.hold(30_000)
+  hold.hold(20_000) // 앞선 줄보다 이른 시각은 무시한다
+  assert.equal(hold.until(), 30_000)
+  assert.deepEqual(seen, [30_000])
+
+  const realSleep = clock.sleep
+  let extended = false
+  clock.sleep = async (ms: number) => {
+    await realSleep(ms)
+    if (!extended) { extended = true; hold.hold(45_000) } // 기다리는 동안 다른 줄이 또 걸렸다
+  }
+  await hold.wait()
+  assert.equal(clock.t, 45_000, '늘어난 시각까지 기다려야 한다')
+  assert.deepEqual(seen, [30_000, 45_000])
+})
+
+test('★ 취소하면 기다리던 줄이 바로 돌아온다', async () => {
+  const clock = fakeClock(0)
+  const hold = createScanHold(undefined, clock)
+  hold.hold(60_000)
+  const ctrl = new AbortController()
+  ctrl.abort()
+  await hold.wait(ctrl.signal)
+  assert.equal(clock.t, 0, '취소된 뒤에도 기다렸다')
+})
+
+test('진짜 시계의 기다림도 취소 신호를 듣는다', async () => {
+  const hold = createScanHold()
+  hold.hold(Date.now() + 60_000)
+  const ctrl = new AbortController()
+  const started = Date.now()
+  setTimeout(() => ctrl.abort(), 20)
+  await hold.wait(ctrl.signal)
+  assert.ok(Date.now() - started < 5_000, '취소 단추가 대기 중에 안 듣는다')
+})
+
+test('멈춤 시각이 바뀌면 기다리는 줄만 새 시각을 따른다', () => {
+  const rows: ProgressItem[] = [
+    { filename: 'a', status: 'waiting', waitUntil: 1 },
+    { filename: 'b', status: 'processing' },
+    { filename: 'c', status: 'done' },
+  ]
+  const out = retimeWaiting(rows, 99)
+  assert.equal(out[0].waitUntil, 99)
+  assert.equal(out[1].waitUntil, undefined)
+  assert.equal(rows[0].waitUntil, 1, '원래 배열을 고치면 안 된다')
+})
+
+test('대기 문구: 긴 줄표 없이 남은 초를 말하고, 0초면 다시 보내는 중', () => {
+  assert.equal(SCAN_PROGRESS.waiting(31), 'AI 분당 한도 때문에 31초 기다리는 중')
+  assert.equal(SCAN_PROGRESS.waiting(0), '다시 보내는 중')
+  assert.ok(!SCAN_PROGRESS.waiting(5).includes(EM_DASH))
 })

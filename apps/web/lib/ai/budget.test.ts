@@ -12,7 +12,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  decideBudget, toBudgetLimit, nextDailyResetIso,
+  decideBudget, toBudgetLimit, nextDailyResetIso, budgetFeaturePrefix,
   type BudgetLimit, type BudgetUsage, budgetKeysFor, pickLimit } from './budget.ts'
 
 const limit: BudgetLimit = {
@@ -84,6 +84,31 @@ test('꺼진 기능은 막되 이유를 구분한다', () => {
   const d = decideBudget({ ...limit, enabled: false }, usage())
   assert.equal(d.allowed === false && d.reason, 'disabled')
   assert.match(d.allowed === false ? d.message : '', /켜/, '어떻게 푸는지 말해야 한다')
+})
+
+test('★ 막는 문구: 긴 줄표가 없고, 전체 기본 줄은 기능 이름을 빼고, 그 밖은 사람이 부르는 이름을 쓴다 (I04f)', () => {
+  const EM_DASH = String.fromCharCode(0x2014)
+  const now = new Date('2026-09-20T05:00:30.000Z')
+  const 받아줌: BudgetLimit = { feature: '*', dailyLimit: 50, perMinuteLimit: 5, enabled: true }
+  const 분당 = decideBudget(받아줌, usage({ usedLastMinute: 5, oldestInWindowIso: '2026-09-20T05:00:01.000Z' }), now)
+  const 하루 = decideBudget(받아줌, usage({ usedToday: 50 }), now)
+  const 꺼짐 = decideBudget({ ...받아줌, enabled: false }, usage(), now)
+  const 문구 = [분당, 하루, 꺼짐].map((d) => (d.allowed === false ? d.message : ''))
+  for (const m of 문구) {
+    assert.ok(m.length > 0)
+    assert.ok(!m.includes(EM_DASH), `긴 줄표가 남았다: ${m}`)
+    assert.ok(!m.includes('*'), `기능 이름 자리에 '*' 가 나온다: ${m}`)
+  }
+  assert.equal(문구[0], 'AI 분당 한도 · 방금 5/5회, 31초 뒤에 다시 됩니다.')
+  assert.match(문구[1], /^AI 하루 한도 소진 · 오늘 50\/50회, 내일 0시에 다시 됩니다\./)
+  assert.match(문구[2], /^AI 사용이 꺼져 있습니다/)
+
+  // 이름표에 있는 기능은 사람이 부르는 이름, 없는 기능은 코드 이름 그대로 (지어내지 않는다)
+  assert.equal(budgetFeaturePrefix('ci-collect'), '콘텐츠 수집 ')
+  assert.equal(budgetFeaturePrefix('ci-discover'), 'ci-discover ')
+  assert.equal(budgetFeaturePrefix('*'), '')
+  const 이름있음 = decideBudget({ ...받아줌, feature: 'ci-collect' }, usage({ usedLastMinute: 5 }), now)
+  assert.match(이름있음.allowed === false ? 이름있음.message : '', /^AI 분당 한도 · 콘텐츠 수집 방금 5\/5회, 60초 뒤/)
 })
 
 test('하루 한도 0 은 「안 쓴다」로 동작한다', () => {

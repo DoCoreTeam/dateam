@@ -84,9 +84,32 @@ const KST_OFFSET_MS = 9 * 60 * 60 * 1000
 
 export { EXPENSE_MSG, ExpenseConflict, ExpenseError, IMAGE_HASH_RE }
 
+/** AI 한도(분당 또는 하루)에 걸려 판독을 안 보낸 것. 429 와 함께 사유와 풀리는 시각을 싣는다 (I04f) */
+export class ExpenseBudgetError extends ExpenseError {
+  constructor(message: string, readonly reason: 'daily' | 'per_minute', readonly retryAt: string) {
+    super(429, message)
+  }
+}
+
+/** 한도 거절 응답 본문. 웹과 CLI 가 같은 모양을 받는다, 사유와 시각만 싣고 내부 정보는 안 싣는다 */
+export interface ExpenseBudgetBody { error: string; reason: 'daily' | 'per_minute'; retryAt: string }
+
+/** Retry-After 머리에 넣을 초. 시각을 못 읽으면 60초 */
+function retryAfterSeconds(retryAt: string, now: number = Date.now()): number {
+  const at = Date.parse(retryAt)
+  return Number.isFinite(at) ? Math.max(1, Math.ceil((at - now) / 1000)) : 60
+}
+
 /** 창구가 던진 것을 응답으로 바꾼다, 모르는 오류의 내부 사정은 로그로만 */
 export function expenseErrorResponse(e: unknown): NextResponse {
   if (e instanceof ExpenseConflict) return NextResponse.json(e.body, { status: 409 })
+  if (e instanceof ExpenseBudgetError) {
+    const body: ExpenseBudgetBody = { error: e.message, reason: e.reason, retryAt: e.retryAt }
+    // Retry-After 는 분당일 때만 싣는다. CLI(packages/teamda-cli http.ts)가 그 머리를 보고 기다렸다 다시 보내는데,
+    // 하루 한도는 기다려도 오늘 안에 안 풀리므로 머리를 빼 오래 붙잡지 않게 한다 (시각은 본문 retryAt 에 있다)
+    const headers: Record<string, string> = e.reason === 'per_minute' ? { 'Retry-After': String(retryAfterSeconds(e.retryAt)) } : {}
+    return NextResponse.json(body, { status: 429, headers })
+  }
   if (e instanceof ExpenseError) return NextResponse.json({ error: e.message }, { status: e.status })
   console.error('[expense] 처리 실패:', e)
   return NextResponse.json({ error: EXPENSE_MSG.internal }, { status: 500 })
@@ -190,7 +213,12 @@ export async function scanForUser(
   } catch (e) {
     // ocr.ts 가 사람에게 보이려고 던진 것(ExpenseUserError)만 그 말 그대로 400 으로 돌려준다
     // 그 밖의 오류(DB 드라이브 내부 사정)는 expenseErrorResponse 가 로그만 남기고 일반 문장 500 으로 바꾼다
-    if (e instanceof ExpenseUserError && e.message) throw new ExpenseError(400, e.message)
+    // AI 한도(분당 하루)에 걸린 것은 429 와 사유와 풀리는 시각으로 돌려 화면과 CLI 가 기다릴지 고르게 한다
+    if (e instanceof ExpenseUserError && e.message) {
+      const b = e.budget
+      if (b && b.reason !== 'disabled') throw new ExpenseBudgetError(e.message, b.reason, b.retryAtIso)
+      throw new ExpenseError(400, e.message)
+    }
     throw e
   }
   const key = contentKey(r.useDate, r.totalAmount, r.businessNumber)

@@ -52,6 +52,8 @@ export const SCAN_PROGRESS = {
   pending: '대기',
   error: '오류',
   analyzing: '분석 중',
+  /** AI 분당 한도가 풀리기를 기다리는 줄과 머리 (I04f). 0초가 되면 다시 보내는 중 */
+  waiting: (sec: number) => (sec > 0 ? `AI 분당 한도 때문에 ${sec}초 기다리는 중` : '다시 보내는 중'),
   cancel: ACTION.cancel,
 } as const
 

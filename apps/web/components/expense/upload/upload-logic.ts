@@ -78,8 +78,10 @@ export interface ScanItem {
   edited?: boolean
 }
 
-export type ProgressStatus = 'pending' | 'processing' | 'done' | 'error'
-export interface ProgressItem { filename: string; status: ProgressStatus; error?: string }
+/** waiting: AI 분당 한도가 풀리기를 기다리는 줄, 실패가 아니다 (I04f) */
+export type ProgressStatus = 'pending' | 'processing' | 'waiting' | 'done' | 'error'
+/** waitUntil: waiting 줄이 다시 보내지는 시각 (ms) */
+export interface ProgressItem { filename: string; status: ProgressStatus; error?: string; waitUntil?: number }
 
 export interface FileLike { name: string; size: number; type: string; lastModified?: number }
 
@@ -507,4 +509,91 @@ export function applyRescan(prev: readonly ScanItem[], clientId: string, scanned
   }
   return replaceRetried(prev, [merged]).map((r) =>
     r.clientId === clientId && !r.duplicateOf ? { ...r, selected: old.error ? true : old.selected } : r)
+}
+
+
+// ── AI 한도 대기 (I04f) ─────────────────────────────────
+//
+// 분당 한도(관리자 화면에서 정하는 DB 값)에 걸리면 서버가 429 와 reason, retryAt 을 준다.
+// 분당이면 그 줄을 실패로 두지 않고 풀리는 시각까지 흐름 전체를 멈췄다 다시 보낸다.
+// 줄마다 따로 기다리면 풀리는 순간 넷이 한꺼번에 다시 때려 또 걸리므로 멈춤은 흐름에 하나만 둔다.
+// 하루 한도는 기다려도 오늘 안에 안 풀리므로 기다리지 않고 서버 문구로 실패한다.
+
+/** 풀리는 시각에 더하는 여유. 서버 창이 막 풀린 순간에 보내 또 걸리지 않게 */
+export const BUDGET_WAIT_MARGIN_MS = 1_000
+/** 분당 한도 한 번 기다림의 상한. 이상한 시각이 와도 이보다 오래 멈추지 않는다 */
+export const BUDGET_WAIT_MAX_MS = 65_000
+/** 시각을 못 받았을 때 기다리는 시간 (서버 판정과 같은 60초) */
+export const BUDGET_WAIT_DEFAULT_MS = 60_000
+/** 한 장이 분당 한도로 다시 보내지는 횟수 상한. 넘으면 서버 문구로 실패한다 */
+export const BUDGET_MAX_WAITS = 20
+
+export interface BudgetDenial { reason: 'per_minute' | 'daily'; retryAtMs: number | null }
+
+/** 판독 응답이 AI 한도 거절인지. 429 이고 본문 reason 이 per_minute 나 daily 일 때만 */
+export function budgetDenialOf(status: number, body: unknown): BudgetDenial | null {
+  if (status !== 429 || !body || typeof body !== 'object') return null
+  const b = body as { reason?: unknown; retryAt?: unknown }
+  if (b.reason !== 'per_minute' && b.reason !== 'daily') return null
+  const at = typeof b.retryAt === 'string' ? Date.parse(b.retryAt) : NaN
+  return { reason: b.reason, retryAtMs: Number.isFinite(at) ? at : null }
+}
+
+/** 분당 한도면 언제까지 멈출지 (ms 시각). 하루 한도나 한도 거절이 아니면 null (기다리지 않는다) */
+export function budgetHoldUntil(d: BudgetDenial | null | undefined, now: number): number | null {
+  if (!d || d.reason !== 'per_minute') return null
+  const target = d.retryAtMs ?? now + BUDGET_WAIT_DEFAULT_MS
+  const wait = Math.min(Math.max(target - now, 0) + BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS)
+  return now + wait
+}
+
+/** 화면에 보일 남은 초. 지났으면 0 */
+export function waitSecondsLeft(until: number, now: number): number {
+  return Math.max(0, Math.ceil((until - now) / 1000))
+}
+
+/** 다시 보낼지. 분당 한도 거절이고 횟수가 남았을 때만 멈출 시각을, 아니면 null */
+export function nextBudgetHold(d: BudgetDenial | null | undefined, waitsSoFar: number, now: number): number | null {
+  if (waitsSoFar >= BUDGET_MAX_WAITS) return null
+  return budgetHoldUntil(d, now)
+}
+
+export interface ScanClock { now: () => number; sleep: (ms: number, signal?: AbortSignal) => Promise<void> }
+
+const realClock: ScanClock = {
+  now: () => Date.now(),
+  sleep: (ms, signal) => new Promise<void>((resolve) => {
+    if (signal?.aborted) { resolve(); return }
+    const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve() }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done)
+  }),
+}
+
+/** 흐름 전체의 멈춤 하나. 여러 줄이 걸려도 가장 늦은 시각 하나를 지킨다 */
+export interface ScanHold {
+  until(): number
+  hold(until: number): void
+  /** 멈춤이 풀릴 때까지 기다린다. 기다리는 사이 늘어나면 늘어난 만큼, 취소되면 바로 돌아온다 */
+  wait(signal?: AbortSignal): Promise<void>
+}
+
+export function createScanHold(onChange?: (until: number) => void, clock: ScanClock = realClock): ScanHold {
+  let until = 0
+  return {
+    until: () => until,
+    hold(next) {
+      if (next <= until) return
+      until = next
+      onChange?.(until)
+    },
+    async wait(signal) {
+      while (!signal?.aborted && clock.now() < until) await clock.sleep(until - clock.now(), signal)
+    },
+  }
+}
+
+/** 멈춤 시각이 바뀌면 기다리는 줄의 시각도 같이 (화면의 남은 초가 한 시각을 따른다) */
+export function retimeWaiting(progress: readonly ProgressItem[], until: number): ProgressItem[] {
+  return progress.map((p) => (p.status === 'waiting' ? { ...p, waitUntil: until } : p))
 }

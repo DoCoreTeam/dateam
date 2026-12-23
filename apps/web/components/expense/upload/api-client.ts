@@ -7,20 +7,30 @@
 import type { ReceiptScanResult, SettlementCreateInput, SettlementCreateResult, SettlementConflict } from '@/lib/expense/types'
 import { UPLOAD_LIMIT } from '@/lib/terms/expense-upload'
 import {
-  describeScanError, filenameFromDisposition, scanEndpoint, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
+  describeScanError, budgetDenialOf, nextBudgetHold, filenameFromDisposition, scanEndpoint, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
   DOWNSCALE_QUALITIES, HEIC_JPEG_QUALITY, PDF_MAX_PAGES, SCAN_TIMEOUT_MS, UPLOAD_BODY_LIMIT_BYTES,
+  type BudgetDenial, type ScanHold,
 } from './upload-logic'
 import { missingImagesOf } from '../receipts/api'
 
-export type ScanOutcome = { ok: true; data: ReceiptScanResult } | { ok: false; error: string }
+/** budget: AI 한도 거절이면 그 사유와 풀리는 시각 (I04f) */
+export type ScanOutcome = { ok: true; data: ReceiptScanResult } | { ok: false; error: string; budget?: BudgetDenial | null }
 
-async function serverError(res: Response): Promise<string | null> {
+async function readBody(res: Response): Promise<unknown> {
   try {
-    const body = (await res.json()) as { error?: unknown }
-    return typeof body.error === 'string' ? body.error : null
+    return await res.json()
   } catch {
     return null
   }
+}
+
+function errorOf(body: unknown): string | null {
+  const e = (body as { error?: unknown } | null)?.error
+  return typeof e === 'string' ? e : null
+}
+
+async function serverError(res: Response): Promise<string | null> {
+  return errorOf(await readBody(res))
 }
 
 type Prepared = { ok: true; file: File } | { ok: false; error: string }
@@ -145,7 +155,34 @@ export async function prepareForUpload(file: File): Promise<Prepared> {
 export async function scanFile(original: File, outer?: AbortSignal, opts: { fresh?: boolean } = {}): Promise<ScanOutcome> {
   const prepared = await prepareForUpload(original)
   if (!prepared.ok) return { ok: false, error: prepared.error }
-  const file = prepared.file
+  return sendScan(prepared.file, outer, opts)
+}
+
+/**
+ * 여러 장을 읽는 흐름의 한 장. AI 분당 한도에 걸리면 실패로 두지 않고 흐름 전체의 멈춤(hold)에
+ * 풀리는 시각을 걸고, 풀리면 다시 보낸다. 변환(HEIC PDF 줄이기)은 한 번만 한다 (I04f)
+ * onWait(true) 는 이 줄이 기다리기 시작할 때, onWait(false) 는 다시 보낼 때
+ */
+export async function scanFileWithHold(
+  original: File, outer: AbortSignal | undefined, hold: ScanHold, onWait: (waiting: boolean) => void,
+): Promise<ScanOutcome> {
+  const prepared = await prepareForUpload(original)
+  if (!prepared.ok) return { ok: false, error: prepared.error }
+  for (let waits = 0; ; waits++) {
+    if (hold.until() > Date.now() && !outer?.aborted) {
+      onWait(true)
+      await hold.wait(outer)
+      onWait(false)
+    }
+    const out = await sendScan(prepared.file, outer)
+    if (out.ok || outer?.aborted) return out
+    const until = nextBudgetHold(out.budget, waits, Date.now())
+    if (until === null) return out
+    hold.hold(until)
+  }
+}
+
+async function sendScan(file: File, outer?: AbortSignal, opts: { fresh?: boolean } = {}): Promise<ScanOutcome> {
   const ctrl = new AbortController()
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; ctrl.abort() }, SCAN_TIMEOUT_MS)
@@ -156,7 +193,12 @@ export async function scanFile(original: File, outer?: AbortSignal, opts: { fres
     form.append('file', file)
     const res = await fetch(scanEndpoint(opts.fresh), { method: 'POST', body: form, signal: ctrl.signal })
     if (!res.ok) {
-      return { ok: false, error: describeScanError({ kind: 'http', status: res.status, serverError: await serverError(res) }) }
+      const body = await readBody(res)
+      return {
+        ok: false,
+        error: describeScanError({ kind: 'http', status: res.status, serverError: errorOf(body) }),
+        budget: budgetDenialOf(res.status, body),
+      }
     }
     return { ok: true, data: (await res.json()) as ReceiptScanResult }
   } catch {
