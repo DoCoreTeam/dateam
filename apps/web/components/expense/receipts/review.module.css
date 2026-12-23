@@ -8,6 +8,12 @@
 .bodyWithImage { display: grid; grid-template-columns: 600px minmax(0, 1fr); gap: var(--space-5); align-items: start; }
 
 .imagePane { display: grid; gap: var(--space-2); }
+.imageBar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+.pdf {
+  display: block; width: 100%; height: 78vh;
+  background: var(--surface-muted); border: var(--border-w) solid var(--border-color); border-radius: var(--radius);
+}
+.imageMessage { margin: 0; }
 .imageFit, .imageZoomed {
   display: block; width: 100%; height: 78vh; padding: 0;
   background: var(--surface-muted); border: var(--border-w) solid var(--border-color); border-radius: var(--radius);
@@ -18,14 +24,14 @@
 .imageFit img { width: 100%; height: 100%; object-fit: contain; }
 .imageZoomed img { width: 160%; height: auto; max-width: none; }
 .imageEmpty {
-  display: flex; align-items: center; justify-content: center; height: 78vh; margin: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); height: 78vh; margin: 0;
   color: var(--text-muted); background: var(--surface-muted); border-radius: var(--radius);
 }
 
 .form { display: grid; gap: var(--space-3); align-content: start; }
-.fileName { margin: 0; color: var(--text-faint); font-size: var(--fs-xs); word-break: break-all; }
+.fileName { margin: 0; color: var(--text-muted); font-size: var(--fs-xs); word-break: break-all; }
 .field { display: grid; gap: var(--space-1); }
-.hint { color: var(--text-faint); font-size: var(--fs-xs); }
+.hint { color: var(--text-muted); font-size: var(--fs-xs); }
 .error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
 
 .foot { display: grid; gap: var(--space-3); width: 100%; }
@@ -36,5 +42,5 @@
 
 @media (max-width: 1100px) {
   .bodyWithImage { grid-template-columns: minmax(0, 1fr); }
-  .imageFit, .imageZoomed, .imageEmpty { height: 50vh; }
+  .imageFit, .imageZoomed, .imageEmpty, .pdf { height: 50vh; }
 }
