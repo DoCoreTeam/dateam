@@ -16,6 +16,8 @@ export interface ReceiptRowHandlers {
   onEdit: (row: ReceiptRow) => void
   onDelete: (row: ReceiptRow) => void
   onDownload: (row: ReceiptRow, kind: 'excel' | 'zip') => void
+  /** 쓰기 권한. 없으면 수정 삭제 단추를 끄고 이유를 단다, 창구도 따로 막는다 */
+  canWrite: boolean
 }
 
 export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
@@ -48,7 +50,7 @@ export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
       key: 'actions', header: '', noLabel: true, align: 'right',
       cell: (r) => (
         <RowActions inline={1} subject={r.vendorName}>
-          <NbButton variant="ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onEdit(r) }} aria-label={`${r.vendorName} ${EXPENSE_LIST.edit}`}>
+          <NbButton variant="ghost" type="button" disabled={!h.canWrite} title={h.canWrite ? undefined : EXPENSE_LIST.readOnlyNote} onClick={(e) => { e.stopPropagation(); h.onEdit(r) }} aria-label={`${r.vendorName} ${EXPENSE_LIST.edit}`}>
             <Pencil size={14} /> {EXPENSE_LIST.edit}
           </NbButton>
           <NbButton variant="ghost" type="button" disabled={!r.settlementId} title={r.settlementId ? undefined : EXPENSE_LIST.noSettlement} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'excel') }}>
@@ -57,7 +59,7 @@ export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
           <NbButton variant="ghost" type="button" disabled={!r.settlementId} title={r.settlementId ? undefined : EXPENSE_LIST.noSettlement} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'zip') }}>
             <FileArchive size={14} /> {EXPENSE_LIST.zip}
           </NbButton>
-          <NbButton variant="danger-ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onDelete(r) }}>
+          <NbButton variant="danger-ghost" type="button" disabled={!h.canWrite} title={h.canWrite ? undefined : EXPENSE_LIST.readOnlyNote} onClick={(e) => { e.stopPropagation(); h.onDelete(r) }}>
             <Trash2 size={14} /> {EXPENSE_LIST.remove}
           </NbButton>
         </RowActions>

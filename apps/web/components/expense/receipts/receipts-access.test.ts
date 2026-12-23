@@ -1,0 +1,62 @@
+// 영수증 정산의 쓰기 권한과 거른 결과 전체 받기 배선 (PLAN.expense2 I04e)
+//
+// 화면은 단추를 끄기만 하고 막는 것은 창구다(LOOP.md 7절 S2, 9절 F-8).
+// 그래서 두 쪽을 함께 본다. 화면 세 곳이 창구와 같은 판정(canWrite('/expense'))을 받아 쓰는가,
+// 쓰기 창구 넷이 그 판정으로 403 을 돌려주는가
+
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const WEB = new URL('../../../', import.meta.url)
+const read = (p: string) => readFileSync(new URL(p, WEB), 'utf8')
+
+const PAGES = [
+  'app/(member)/expense/page.tsx',
+  'app/(member)/expense/receipts/page.tsx',
+  'app/(member)/expense/upload/page.tsx',
+]
+
+const WRITE_ROUTES = [
+  'app/api/expense/receipts/[id]/route.ts',
+  'app/api/expense/settlements/route.ts',
+  'app/api/expense/scan/route.ts',
+]
+
+test('화면 세 곳은 창구와 같은 판정을 서버에서 읽는다', () => {
+  for (const p of PAGES) {
+    const src = read(p)
+    assert.match(src, /from '@\/lib\/access\/guard'/, `${p}: 판정을 guard 에서 안 가져온다`)
+    assert.match(src, /await canWrite\(EXPENSE_HREF\)/, `${p}: canWrite(EXPENSE_HREF) 를 안 읽는다`)
+    assert.ok(!src.includes("'use client'"), `${p}: 판정은 서버 컴포넌트가 읽는다`)
+  }
+  assert.match(read(PAGES[1]), /<ReceiptsClient canWrite=\{canWriteExpense\} \/>/)
+  assert.match(read(PAGES[2]), /<UploadClient canWrite=\{canWriteExpense\} \/>/)
+})
+
+test('받은 권한을 조건으로 쓴다, 받아만 두면 아무것도 안 끈다', () => {
+  const list = read('components/expense/receipts/ReceiptsClient.tsx')
+  assert.ok((list.match(/disabled=\{[^}]*!canWrite/g) ?? []).length >= 3, '선택 삭제와 리뷰 단추를 안 끈다')
+  assert.match(list, /EXPENSE_LIST\.readOnlyNote/, '꺼진 이유를 안 보인다')
+  const cols = read('components/expense/receipts/receipt-columns.tsx')
+  assert.equal((cols.match(/disabled=\{!h\.canWrite\}/g) ?? []).length, 2, '줄의 수정 삭제 단추를 안 끈다')
+  assert.match(read('components/expense/upload/UploadClient.tsx'), /if \(!canWrite\)/, '올리기 화면이 권한을 안 본다')
+})
+
+test('쓰기 창구는 화면과 따로 canWrite 로 막는다', () => {
+  for (const p of WRITE_ROUTES) {
+    const src = read(p)
+    assert.match(src, /getUser\(\)/, `${p}: 로그인 확인이 없다`)
+    assert.match(src, /if \(!\(await canWrite\(EXPENSE_HREF\)\)\) return NextResponse\.json\(\{ error: WRITE_DENIED \}, \{ status: 403 \}\)/, `${p}: canWrite 403 이 없다`)
+  }
+  // PATCH 와 DELETE 둘 다
+  assert.equal((read(WRITE_ROUTES[0]).match(/await canWrite\(EXPENSE_HREF\)/g) ?? []).length, 2)
+})
+
+test('거른 결과 전체 받기는 창구 상한과 같은 값을 쓴다', () => {
+  const list = read('components/expense/receipts/ReceiptsClient.tsx')
+  assert.match(list, /import \{ MAX_RECEIPTS_PER_SETTLEMENT \} from '@\/lib\/expense\/service-shape'/, '상한을 화면이 따로 적었다')
+  assert.match(list, /chosenIds\.length > MAX_RECEIPTS_PER_SETTLEMENT/)
+  assert.match(list, /downloadSelected\(chosenIds,/, '받기가 쪽 선택만 보낸다')
+  assert.match(read('lib/expense/service-shape.ts'), /o\.receiptIds\.length > MAX_RECEIPTS_PER_SETTLEMENT/, '창구 상한 검사가 없다')
+})

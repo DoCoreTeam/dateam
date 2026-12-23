@@ -2,9 +2,11 @@
 
 // 영수증 올리기 화면 (spec 9.2): 업로드, 처리 중, OCR 검토, 완료 네 단계를 주소 하나에서 넘긴다
 // 상태와 동작은 useUploadFlow 가 들고, 이 파일은 단계마다 조각을 고르기만 한다
-import { Play, RotateCcw } from 'lucide-react'
+import { Lock, Play, RotateCcw } from 'lucide-react'
+import EmptyState from '@/components/ui/EmptyState'
 import NbButton from '@/components/ui/nb/NbButton'
 import { UPLOAD_BAR, UPLOAD_ZONE } from '@/lib/terms/expense-upload'
+import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { totalMegabytes } from './upload-logic'
 import { useUploadFlow, type UploadFlowState } from './useUploadFlow'
 import { useUploadToast } from './UploadToast'
@@ -46,9 +48,25 @@ function PickStep({ flow }: { flow: UploadFlowState }) {
   )
 }
 
-export default function UploadClient() {
+interface UploadClientProps {
+  /** 서버 컴포넌트가 canWrite('/expense') 로 읽어 넘긴다. 화면은 올리기를 끄고, 막는 것은 창구다 */
+  canWrite: boolean
+}
+
+export default function UploadClient({ canWrite }: UploadClientProps) {
   const { show, toast } = useUploadToast()
   const flow = useUploadFlow(show)
+
+  if (!canWrite) {
+    return (
+      <EmptyState
+        title={EXPENSE_LIST.readOnlyUploadTitle}
+        description={EXPENSE_LIST.readOnlyNote}
+        icon={<Lock size={28} />}
+        action={{ label: EXPENSE_LIST.readOnlyUploadAction, href: '/expense/receipts' }}
+      />
+    )
+  }
 
   return (
     <div className={styles.stack}>

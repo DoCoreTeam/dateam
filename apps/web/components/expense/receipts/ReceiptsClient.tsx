@@ -18,6 +18,7 @@ import type { ListDefaults } from '@/lib/ui/list-query'
 import { useBulkAction } from '@/lib/ui/use-bulk-action'
 import { fetcher } from '@/lib/swr-config'
 import type { ReceiptPatch, ReceiptRow } from '@/lib/expense/types'
+import { MAX_RECEIPTS_PER_SETTLEMENT } from '@/lib/expense/service-shape'
 import { EXPENSE_CARD_TYPES, EXPENSE_SCREEN } from '@/lib/terms/expense'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { RECEIPTS_URL, deleteReceipt, downloadSelected, downloadSettlement, patchReceipt } from './api'
@@ -38,7 +39,12 @@ const LIST_DEFAULTS: ListDefaults = {
 
 const getId = (r: ReceiptRow) => r.id
 
-export default function ReceiptsClient() {
+interface ReceiptsClientProps {
+  /** 서버 컴포넌트가 canWrite('/expense') 로 읽어 넘긴다. 화면은 단추만 끄고, 막는 것은 창구다 */
+  canWrite: boolean
+}
+
+export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
   const { query, set } = useListQuery(LIST_DEFAULTS, { persistKey: '/expense/receipts' })
   const { data, error, isLoading, mutate } = useSWR<{ items: ReceiptRow[] }>(RECEIPTS_URL, fetcher)
   const { ask, dialog } = useAskDialog()
@@ -46,6 +52,8 @@ export default function ReceiptsClient() {
   const [review, setReview] = useState<ReceiptRow[] | null>(null)
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [downloading, setDownloading] = useState(false)
+  // 「거른 결과 모두 고르기」를 누른 조건. 쪽 단위 선택을 넘어 거른 결과 전체를 고른다
+  const [wholeKey, setWholeKey] = useState<string | null>(null)
 
   const all = useMemo(() => data?.items ?? [], [data])
   const filter = {
@@ -64,13 +72,28 @@ export default function ReceiptsClient() {
   const pageRows = pageSlice(filtered, query.page, query.size)
   const selection = useRowSelection(pageRows, getId)
   const selectedRows = pageRows.filter((r) => selection.isSelected(r.id))
+  const filterKey = `${filter.tab}|${filter.q}|${filter.from}|${filter.to}`
+  // 쪽의 줄을 하나라도 풀면 전체 고르기도 풀린다
+  const isWhole = wholeKey === filterKey && selection.allSelected
+  const chosenRows = isWhole ? filtered : selectedRows
+  const chosenIds = chosenRows.map(getId)
+  const canOfferWhole = selection.allSelected && !isWhole && filtered.length > pageRows.length
+
+  function clearSelection() {
+    setWholeKey(null)
+    selection.clear()
+  }
+  function changeQuery(patch: Parameters<typeof set>[0]) {
+    setWholeKey(null)
+    set(patch)
+  }
 
   const byId = useMemo(() => new Map(all.map((r) => [r.id, r])), [all])
   const bulkDelete = useBulkAction({
     run: (id) => deleteReceipt(id, EXPENSE_LIST.bulkDeleteFail),
     labelOf: (id) => byId.get(id)?.vendorName ?? id,
     fallbackMessage: EXPENSE_LIST.bulkDeleteFail,
-    onDone: () => { selection.clear(); void mutate() },
+    onDone: () => { clearSelection(); void mutate() },
   })
 
   const saveRow = useCallback(async (id: string, patch: ReceiptPatch) => {
@@ -91,10 +114,20 @@ export default function ReceiptsClient() {
   }
 
   async function removeSelected() {
-    const ids = selection.selectedIds
+    if (!canWrite) return
+    const ids = chosenIds
     if (ids.length === 0) return
     if (!await ask.confirm({ title: EXPENSE_LIST.bulkDeleteConfirm(ids.length), body: EXPENSE_LIST.deleteBody, confirmLabel: EXPENSE_LIST.remove, danger: true })) return
     await bulkDelete.start(ids)
+  }
+
+  function downloadChosen(format: 'excel' | 'zip') {
+    // 창구(readExportInput)가 한 번에 받는 상한과 같은 값이다. 넘으면 보내기 전에 이유를 보인다
+    if (chosenIds.length > MAX_RECEIPTS_PER_SETTLEMENT) {
+      setStatus({ kind: 'error', text: EXPENSE_LIST.tooManyToDownload(MAX_RECEIPTS_PER_SETTLEMENT) })
+      return
+    }
+    void runDownload(() => downloadSelected(chosenIds, format, EXPENSE_LIST.downloadFail))
   }
 
   async function runDownload(job: () => Promise<number>) {
@@ -109,14 +142,20 @@ export default function ReceiptsClient() {
     } finally { setDownloading(false) }
   }
 
+  const toggleEditing = (r: ReceiptRow) => {
+    if (canWrite) setEditingId((cur) => (cur === r.id ? null : r.id))
+  }
+  const readOnlyTitle = canWrite ? undefined : EXPENSE_LIST.readOnlyNote
+
   const columns = receiptColumns({
-    onEdit: (r) => setEditingId((cur) => (cur === r.id ? null : r.id)),
+    canWrite,
+    onEdit: toggleEditing,
     onDelete: (r) => void removeRow(r),
     onDownload: (r, kind) => void runDownload(() => downloadSettlement(r.settlementId, kind, EXPENSE_LIST.downloadFail)),
   })
 
   function selectTab(id: string) {
-    selection.clear()
+    clearSelection()
     setEditingId(null)
     set({ filters: { card: id === 'all' ? '' : id } })
   }
@@ -135,27 +174,32 @@ export default function ReceiptsClient() {
 
       <ListToolbar
         query={query}
-        onChange={set}
+        onChange={changeQuery}
         searchPlaceholder={EXPENSE_LIST.search}
         views={['table']}
         total={filtered.length}
         selection={{
-          count: selection.count,
-          onClear: selection.clear,
+          count: isWhole ? filtered.length : selection.count,
+          onClear: clearSelection,
           actions: (
             <>
-              <NbButton variant="secondary" type="button" onClick={() => setReview(selectedRows)} title={EXPENSE_LIST.reviewSelectedHint}>
+              {canOfferWhole && (
+                <NbButton variant="ghost" type="button" onClick={() => setWholeKey(filterKey)}>
+                  {EXPENSE_LIST.selectAllFiltered(filtered.length)}
+                </NbButton>
+              )}
+              <NbButton variant="secondary" type="button" disabled={!canWrite} onClick={() => setReview(chosenRows)} title={readOnlyTitle ?? EXPENSE_LIST.reviewSelectedHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.reviewSelected}
               </NbButton>
               <NbButton variant="secondary" type="button" disabled={downloading}
-                onClick={() => void runDownload(() => downloadSelected(selection.selectedIds, 'excel', EXPENSE_LIST.downloadFail))}>
+                onClick={() => downloadChosen('excel')}>
                 <FileSpreadsheet size={15} /> {EXPENSE_LIST.excelSelected}
               </NbButton>
               <NbButton variant="secondary" type="button" disabled={downloading}
-                onClick={() => void runDownload(() => downloadSelected(selection.selectedIds, 'zip', EXPENSE_LIST.downloadFail))}>
+                onClick={() => downloadChosen('zip')}>
                 <FileArchive size={15} /> {EXPENSE_LIST.zipSelected}
               </NbButton>
-              <NbButton variant="danger" type="button" disabled={bulkDelete.busy} onClick={() => void removeSelected()}>
+              <NbButton variant="danger" type="button" disabled={bulkDelete.busy || !canWrite} title={readOnlyTitle} onClick={() => void removeSelected()}>
                 <Trash2 size={15} /> {bulkDelete.busy ? `${bulkDelete.progress.done}/${bulkDelete.progress.total}` : EXPENSE_LIST.deleteSelected}
               </NbButton>
             </>
@@ -174,7 +218,7 @@ export default function ReceiptsClient() {
               </NbButton>
             )}
             {filtered.length > 0 && (
-              <NbButton variant="secondary" type="button" onClick={() => setReview(filtered)} title={EXPENSE_LIST.reviewHint}>
+              <NbButton variant="secondary" type="button" disabled={!canWrite} onClick={() => setReview(filtered)} title={readOnlyTitle ?? EXPENSE_LIST.reviewHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.review}
               </NbButton>
             )}
@@ -184,6 +228,8 @@ export default function ReceiptsClient() {
           </>
         }
       />
+
+      {!canWrite && <p className={styles.muted} role="note">{EXPENSE_LIST.readOnlyNote}</p>}
 
       {status && (
         <p className={status.kind === 'error' ? styles.error : styles.status} role={status.kind === 'error' ? 'alert' : 'status'}>
@@ -204,15 +250,15 @@ export default function ReceiptsClient() {
         columns={columns}
         query={query}
         rowKey={getId}
-        onChange={set}
+        onChange={changeQuery}
         loading={isLoading}
         error={error ? { message: `${EXPENSE_LIST.loadError} ${error instanceof Error ? error.message : ''}`.trim(), onRetry: () => void mutate() } : null}
         empty={
           all.length === 0
-            ? { title: EXPENSE_LIST.emptyTitle, description: EXPENSE_LIST.emptyDesc, action: { label: EXPENSE_SCREEN.upload, href: '/expense/upload' } }
+            ? { title: EXPENSE_LIST.emptyTitle, description: EXPENSE_LIST.emptyDesc, action: canWrite ? { label: EXPENSE_SCREEN.upload, href: '/expense/upload' } : undefined }
             : { title: EXPENSE_LIST.emptyFiltered }
         }
-        onRowClick={(r) => setEditingId((cur) => (cur === r.id ? null : r.id))}
+        onRowClick={toggleEditing}
         renderExpanded={(r) => (r.id === editingId ? (
           <ReceiptEditForm
             key={r.id}
@@ -228,15 +274,15 @@ export default function ReceiptsClient() {
         ) : null)}
         selection={{
           selected: new Set(selection.selectedIds),
-          onToggle: selection.toggle,
-          onToggleAll: selection.toggleAll,
+          onToggle: (id) => { setWholeKey(null); selection.toggle(id) },
+          onToggleAll: () => { setWholeKey(null); selection.toggleAll() },
           allSelected: selection.allSelected,
           someSelected: selection.someSelected,
           rowLabel: (r) => `${r.vendorName} 선택`,
         }}
       />
 
-      {!error && filtered.length > 0 && <ListPager query={query} total={filtered.length} onChange={set} />}
+      {!error && filtered.length > 0 && <ListPager query={query} total={filtered.length} onChange={changeQuery} />}
 
       {review && review.length > 0 && (
         <ReviewModal

@@ -61,6 +61,11 @@ export const EXPENSE_LIST = {
   saveFail: '저장하지 못했습니다.',
   saved: '저장했습니다',
   deleted: '삭제했습니다',
+  selectAllFiltered: (n: number) => `거른 결과 ${n}건 모두 고르기`,
+  tooManyToDownload: (max: number) => `한 번에 ${max}건까지 받을 수 있습니다. 기간이나 검색으로 줄여서 받아 주세요.`,
+  readOnlyNote: '보기 권한만 있어 올리기, 고치기, 지우기를 할 수 없습니다. 필요하면 관리자에게 요청해 주세요.',
+  readOnlyUploadTitle: '영수증을 올릴 권한이 없습니다',
+  readOnlyUploadAction: '영수증 목록 보기',
 } as const
 
 export const EXPENSE_EDIT = {
