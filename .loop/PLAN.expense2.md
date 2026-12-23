@@ -143,7 +143,7 @@
 의존: I04d
 
 ### I04g HEIC 변환이 운영 CSP 에 막혀 멈추는 결함
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/components/expense/upload (api-client.ts upload-logic.ts upload-logic.test.ts), apps/web/package.json, pnpm-lock.yaml, apps/web/middleware.ts (필요할 때만), apps/web/lib/policy/security-headers.test.ts
 감사 기준:
@@ -153,7 +153,7 @@
 의존: I04c
 
 ### I04h 실브라우저에서 찾은 화면 결함 (고정 바, 알약 대비, 선택 삭제 알림, hydration)
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/components/expense/upload/upload.module.css, apps/web/components/expense/upload/ScanReviewTable.tsx, apps/web/components/expense/receipts/ReceiptsClient.tsx, apps/web/lib/ui/expense-contrast.test.ts, apps/web/lib/terms/expense-list.ts, apps/web/app/globals.css (영수증 정산에 국한한 수정만)
 감사 기준:
@@ -184,7 +184,7 @@
 의존: I04e
 
 ### I07 실브라우저 전 화면 확인
-상태: 대기
+상태: 통과
 모드: 경량
 범위: 코드 변경 없음
 감사 기준:
