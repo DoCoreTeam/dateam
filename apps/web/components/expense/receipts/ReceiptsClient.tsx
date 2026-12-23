@@ -144,7 +144,7 @@ export default function ReceiptsClient() {
           onClear: selection.clear,
           actions: (
             <>
-              <NbButton variant="secondary" type="button" onClick={() => setReview(selectedRows)}>
+              <NbButton variant="secondary" type="button" onClick={() => setReview(selectedRows)} title={EXPENSE_LIST.reviewSelectedHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.reviewSelected}
               </NbButton>
               <NbButton variant="secondary" type="button" disabled={downloading}
@@ -174,7 +174,7 @@ export default function ReceiptsClient() {
               </NbButton>
             )}
             {filtered.length > 0 && (
-              <NbButton variant="secondary" type="button" onClick={() => setReview(filtered)}>
+              <NbButton variant="secondary" type="button" onClick={() => setReview(filtered)} title={EXPENSE_LIST.reviewHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.review}
               </NbButton>
             )}

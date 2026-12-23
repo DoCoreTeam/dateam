@@ -3,14 +3,14 @@
 import PageHeader from '@/components/ui/PageHeader'
 import ExpenseTabs from '@/components/expense/ExpenseTabs'
 import UploadClient from '@/components/expense/upload/UploadClient'
-import { EXPENSE_SCREEN } from '@/lib/terms/expense'
+import { EXPENSE_SCREEN, EXPENSE_SCREEN_DESC } from '@/lib/terms/expense'
 
 export const dynamic = 'force-dynamic'
 
 export default function ExpenseUploadPage() {
   return (
     <div>
-      <PageHeader title={EXPENSE_SCREEN.root} below={<ExpenseTabs />} />
+      <PageHeader title={EXPENSE_SCREEN.root} description={EXPENSE_SCREEN_DESC.upload} below={<ExpenseTabs />} />
       <UploadClient />
     </div>
   )

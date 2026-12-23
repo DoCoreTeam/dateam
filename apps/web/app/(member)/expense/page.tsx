@@ -6,7 +6,7 @@ import NbButton from '@/components/ui/nb/NbButton'
 import ExpenseTabs from '@/components/expense/ExpenseTabs'
 import StatCards from '@/components/expense/dashboard/StatCards'
 import RecentSettlements from '@/components/expense/dashboard/RecentSettlements'
-import { EXPENSE_SCREEN } from '@/lib/terms/expense'
+import { EXPENSE_SCREEN, EXPENSE_SCREEN_DESC } from '@/lib/terms/expense'
 import styles from '@/components/expense/dashboard/dashboard.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -16,6 +16,7 @@ export default function ExpenseDashboardPage() {
     <div>
       <PageHeader
         title={EXPENSE_SCREEN.root}
+        description={EXPENSE_SCREEN_DESC.dashboard}
         actions={
           <NbButton href="/expense/upload">
             <Upload size={16} /> {EXPENSE_SCREEN.upload}

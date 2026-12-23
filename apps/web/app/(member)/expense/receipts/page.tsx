@@ -7,7 +7,7 @@ import NbButton from '@/components/ui/nb/NbButton'
 import { SkelList } from '@/components/ui/LoadingSkeleton'
 import ExpenseTabs from '@/components/expense/ExpenseTabs'
 import ReceiptsClient from '@/components/expense/receipts/ReceiptsClient'
-import { EXPENSE_SCREEN } from '@/lib/terms/expense'
+import { EXPENSE_SCREEN, EXPENSE_SCREEN_DESC } from '@/lib/terms/expense'
 
 export const dynamic = 'force-dynamic'
 
@@ -16,6 +16,7 @@ export default function ExpenseReceiptsPage() {
     <div>
       <PageHeader
         title={EXPENSE_SCREEN.root}
+        description={EXPENSE_SCREEN_DESC.receipts}
         actions={
           <NbButton href="/expense/upload">
             <Upload size={16} /> {EXPENSE_SCREEN.upload}

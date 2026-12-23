@@ -14,6 +14,20 @@ export const EXPENSE_SCREEN = {
   receipts: '영수증 목록',
 } as const
 
+/** 화면 제목 아래 설명. 처음 온 사람이 이 화면에서 무엇을 하는지 안다 */
+export const EXPENSE_SCREEN_DESC = {
+  dashboard: '이번 달 영수증과 최근 정산서를 봅니다. 지난 정산서의 엑셀과 ZIP 을 다시 받을 수 있습니다.',
+  upload: '영수증 사진이나 PDF 를 올리면 AI 가 읽습니다. 읽은 내용을 확인하고 정산서를 만듭니다.',
+  receipts: '올린 영수증을 찾고 고치고 지웁니다. 고른 영수증으로 정산서를 다시 받습니다.',
+} as const
+
+/** 화면 이동 탭의 한 줄 설명 */
+export const EXPENSE_TAB_SUB = {
+  dashboard: '요약과 최근 정산서',
+  upload: 'AI 로 읽고 정산서 만들기',
+  receipts: '찾기, 고치기, 다시 받기',
+} as const
+
 /** 칸 이름 */
 export const EXPENSE_FIELD = {
   useDate: '사용일시',
@@ -32,7 +46,7 @@ export const EXPENSE_FIELD = {
   userName: '사용자',
   image: '이미지',
   receiptCount: '영수증',
-  createdAt: '만든 날',
+  createdAt: '정산일',
 } as const
 
 /** 카드 구분 두 값. 저장값과 같은 글자다 */

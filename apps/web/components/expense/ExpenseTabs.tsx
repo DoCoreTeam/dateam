@@ -6,13 +6,13 @@
 
 import { usePathname } from 'next/navigation'
 import SegmentedTabs, { type SegmentedTab } from '@/components/ui/SegmentedTabs'
-import { EXPENSE_SCREEN } from '@/lib/terms/expense'
+import { EXPENSE_SCREEN, EXPENSE_TAB_SUB } from '@/lib/terms/expense'
 import { EXPENSE_TABS_LABEL } from '@/lib/terms/expense-list'
 
 const TABS: SegmentedTab[] = [
-  { id: 'dashboard', label: EXPENSE_SCREEN.dashboard, href: '/expense' },
-  { id: 'upload', label: EXPENSE_SCREEN.upload, href: '/expense/upload' },
-  { id: 'receipts', label: EXPENSE_SCREEN.receipts, href: '/expense/receipts' },
+  { id: 'dashboard', label: EXPENSE_SCREEN.dashboard, sub: EXPENSE_TAB_SUB.dashboard, href: '/expense' },
+  { id: 'upload', label: EXPENSE_SCREEN.upload, sub: EXPENSE_TAB_SUB.upload, href: '/expense/upload' },
+  { id: 'receipts', label: EXPENSE_SCREEN.receipts, sub: EXPENSE_TAB_SUB.receipts, href: '/expense/receipts' },
 ]
 
 function activeOf(pathname: string): string {

@@ -55,6 +55,7 @@
     "exceljs": "^4.4.0",
     "fonteditor-core": "2.6.3",
     "googleapis": "^172.0.0",
+    "heic2any": "^0.0.4",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.1",
     "katex": "^0.17.0",

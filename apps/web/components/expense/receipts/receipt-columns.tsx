@@ -51,10 +51,10 @@ export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
           <NbButton variant="ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onEdit(r) }} aria-label={`${r.vendorName} ${EXPENSE_LIST.edit}`}>
             <Pencil size={14} /> {EXPENSE_LIST.edit}
           </NbButton>
-          <NbButton variant="ghost" type="button" disabled={!r.settlementId} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'excel') }}>
+          <NbButton variant="ghost" type="button" disabled={!r.settlementId} title={r.settlementId ? undefined : EXPENSE_LIST.noSettlement} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'excel') }}>
             <FileSpreadsheet size={14} /> {EXPENSE_LIST.excel}
           </NbButton>
-          <NbButton variant="ghost" type="button" disabled={!r.settlementId} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'zip') }}>
+          <NbButton variant="ghost" type="button" disabled={!r.settlementId} title={r.settlementId ? undefined : EXPENSE_LIST.noSettlement} onClick={(e) => { e.stopPropagation(); h.onDownload(r, 'zip') }}>
             <FileArchive size={14} /> {EXPENSE_LIST.zip}
           </NbButton>
           <NbButton variant="danger-ghost" type="button" onClick={(e) => { e.stopPropagation(); h.onDelete(r) }}>
