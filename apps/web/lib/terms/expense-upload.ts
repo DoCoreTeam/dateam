@@ -16,8 +16,8 @@ export const UPLOAD_STEPS = {
 
 export const UPLOAD_ZONE = {
   cardTitle: '영수증 파일',
-  prompt: '드래그하거나 클릭하여 업로드',
-  accepts: 'PNG, JPG, PDF, 휴대폰 사진(WEBP, HEIC), 최대 15MB (큰 사진은 줄여 올리고 HEIC, PDF 는 4MB 까지), 여러 파일',
+  prompt: '파일을 끌어다 놓거나 눌러서 고르세요',
+  accepts: 'PNG, JPG, PDF, 휴대폰 사진(WEBP, HEIC), 한 파일 15MB까지, 여러 파일',
   over: '여기에 놓으세요',
   rejectedType: 'PNG, JPG, PDF, WEBP, HEIC만 허용됩니다.',
   rejectedSize: '파일 크기가 15MB를 초과합니다.',
@@ -26,10 +26,13 @@ export const UPLOAD_ZONE = {
   removeFile: (name: string) => `${name} 빼기`,
 } as const
 
-/** 4MB 를 넘는 파일을 올릴 때 (서버 요청 본문 상한) */
+/** 올리기 전에 바꾸거나 줄이다 실패했을 때 (서버 요청 본문 상한 4MB, HEIC 는 JPG 로 바꿈) */
 export const UPLOAD_LIMIT = {
-  tooLargeToUpload: '4MB 넘는 HEIC, PDF 파일은 올릴 수 없습니다. 사진은 JPG 로 바꿔 올려 주세요.',
   shrinkFailed: '사진을 4MB 아래로 줄이지 못했습니다. 더 작은 사진으로 다시 올려 주세요.',
+  heicFailed: 'HEIC 사진을 JPG 로 바꾸지 못했습니다. 휴대폰에서 JPG 로 저장해 다시 올려 주세요.',
+  pdfFailed: 'PDF 를 그림으로 바꾸지 못했습니다. 4MB 아래 PDF 나 사진으로 다시 올려 주세요.',
+  pdfTooManyPages: (max: number) => `4MB 넘는 PDF 는 ${max}쪽까지 올릴 수 있습니다. 영수증 쪽만 나눠 올려 주세요.`,
+  pdfShrinkFailed: 'PDF 를 4MB 아래 그림으로 줄이지 못했습니다. 쪽을 나눠 다시 올려 주세요.',
 } as const
 
 export const UPLOAD_BAR = {
@@ -38,7 +41,7 @@ export const UPLOAD_BAR = {
   reset: '초기화',
   start: 'OCR 처리 시작',
   startWithCount: (n: number) => `OCR 처리 시작 (${n}개 파일)`,
-  noFiles: '파일을 업로드해주세요.',
+  noFiles: '먼저 영수증 파일을 올려 주세요.',
 } as const
 
 export const SCAN_PROGRESS = {
@@ -59,14 +62,15 @@ export const SCAN_ERROR = {
   tooLarge: '파일 크기 15MB 초과',
   unauthorized: '로그인이 만료되었습니다. 새로고침 후 다시 시도해 주세요.',
   forbidden: '영수증 정산을 쓸 권한이 없습니다. 관리자에게 요청해 주세요.',
-  server: (status: number) => `서버 오류(${status}). 잠시 후 다시 시도해 주세요.`,
-  other: (status: number) => `처리 실패(HTTP ${status})`,
+  // 상태 번호는 사용자가 할 수 있는 일을 바꾸지 않아 화면에 싣지 않는다 (부르는 쪽 모양은 그대로 둔다)
+  server: (_status: number) => '서버가 영수증을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  other: (_status: number) => '영수증을 처리하지 못했습니다. 다시 시도해 주세요.',
   allFailed: 'OCR 처리 중 오류가 발생했습니다. 계속되면 관리자에게 AI 설정 확인을 요청해 주세요.',
 } as const
 
 export const REVIEW = {
   title: 'OCR 결과 검토',
-  hint: '행 클릭 시 카드, 지출내역, 참석자 등 개별 입력',
+  hint: '행을 누르면 원본이 뜨고 카드, 지출내역, 참석자를 고칠 수 있습니다.',
   addToggle: '파일 추가',
   addClose: ACTION.close,
   addTitle: '추가 파일 OCR 처리',
@@ -93,13 +97,12 @@ export const REVIEW = {
   retryError: `OCR ${ACTION.retry} 중 오류가 발생했습니다.`,
   emptyTitle: '검토할 영수증이 없습니다',
   emptyDesc: '실패한 항목을 다시 시도하거나 파일을 추가하세요.',
-  colCard: '카드',
   colDate: '날짜',
   badgeDup: '중복',
   badgeEstimated: '추산',
   badgeEstimatedHint: '영수증에 부가세가 없어 총액의 11분의 1로 계산했습니다',
   badgeFilled: '입력됨',
-  noImage: '이미지 없음 (다시 올리면 표시)',
+  noImage: '원본 이미지가 없습니다. 파일을 다시 올리면 보입니다.',
   pdfThumb: 'PDF',
   totalRow: (n: number) => `합계 (${n}건)`,
   reset: '초기화',
@@ -109,17 +112,11 @@ export const REVIEW = {
   rowSelect: (name: string) => `${name} 선택`,
 } as const
 
+/** 편집 칸의 이름은 EXPENSE_FIELD, 칸 아래 안내는 EXPENSE_EDIT(목록 편집과 같은 말)를 쓴다 */
 export const EDIT_FORM = {
-  cardNumber: '카드번호 (마지막 4자리 또는 전체)',
-  datePlaceholder: 'YYYY.MM.DD.HH:mm:ss',
-  supplyLabel: '금액(공급가액)',
-  supplyHint: '총액 - 부가세 - 봉사료',
-  expenseLabel: '지출내역기재',
-  expensePlaceholder: '팀 회식 / 거래처 미팅 등',
-  attendeesPlaceholder: '홍길동(자사), 김철수(ABC회사)',
   position: (i: number, n: number) => `${i} / ${n}`,
   saveNext: '저장 후 다음',
-  saveLast: '저장 완료',
+  saveLast: '저장하고 닫기',
   cancel: ACTION.cancel,
   shortcutSave: '저장',
   shortcutCancel: ACTION.cancel,
@@ -132,8 +129,8 @@ export const LIGHTBOX = {
 } as const
 
 export const CREATE = {
-  missingExpense: (n: number) => `지출내역이 입력되지 않은 영수증이 ${n}건 있습니다. 각 행을 클릭해 입력해주세요.`,
-  success: '정산서가 생성되었습니다!',
+  missingExpense: (n: number) => `지출내역이 없는 영수증이 ${n}건 있습니다. 행을 눌러 지출내역을 넣어 주세요.`,
+  success: '정산서를 만들었습니다.',
   existing: '동일한 영수증으로 이미 생성된 정산서가 있습니다. 기존 파일을 받을 수 있습니다.',
   failed: '정산서 생성 중 오류가 발생했습니다.',
   noneSelected: '정산할 영수증을 하나 이상 골라 주세요.',
@@ -152,7 +149,7 @@ export const DUP_MODAL = {
 } as const
 
 export const DONE = {
-  title: '정산서 생성 완료!',
+  title: '정산서를 만들었습니다',
   desc: '정산서와 영수증 파일을 받거나 영수증 목록에서 확인하세요.',
   excel: '정산서만 (.xlsx)',
   zip: '정산서 + 영수증 ZIP',

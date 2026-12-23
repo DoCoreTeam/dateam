@@ -6,7 +6,7 @@
  * 초안 보존 기간, 동시 처리)은 여기서 정하고 upload-logic.test.ts 가 잰다.
  */
 import type { ReceiptScanResult, ReceiptInput, SettlementCreateInput } from '../../../lib/expense/types.ts'
-import type { CardType } from '../../../lib/expense/rules.ts'
+import { contentKey, type CardType } from '../../../lib/expense/rules.ts'
 import { UPLOAD_ZONE, UPLOAD_LIMIT, SCAN_ERROR, WEEKDAY_SHORT, wonText } from '../../../lib/terms/expense-upload.ts'
 import { fmtNumOr } from '../../../lib/ui/number-format.ts'
 
@@ -23,7 +23,7 @@ const ACCEPTED_EXT = /\.(png|jpe?g|pdf|webp|heic|heif)$/i
 
 /**
  * 한 번에 올릴 수 있는 본문 크기. 서버 창구는 15MB 를 받지만 Vercel 서버리스 요청 본문이 4.5MB 에서 끊긴다
- * 그래서 이보다 큰 사진은 브라우저에서 줄여 올리고, 줄일 수 없는 형식(HEIC PDF)은 그 줄을 실패로 둔다
+ * 그래서 이보다 큰 사진은 브라우저에서 줄여 올리고, 큰 PDF 는 쪽을 이어 붙인 JPEG 으로 바꿔 올린다
  */
 export const UPLOAD_BODY_LIMIT_BYTES = 4 * 1024 * 1024
 /** 줄일 때 긴 변의 최대 픽셀 */
@@ -32,6 +32,17 @@ export const DOWNSCALE_MAX_SIDE = 2400
 export const DOWNSCALE_QUALITIES: readonly number[] = [0.85, 0.7, 0.55, 0.4]
 const DECODABLE_MIME = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp'])
 const DECODABLE_EXT = /\.(png|jpe?g|webp)$/i
+const HEIC_MIME = new Set(['image/heic', 'image/heif'])
+const HEIC_EXT = /\.(heic|heif)$/i
+
+/** HEIC 를 JPEG 으로 바꿀 때의 품질. Chrome 은 HEIC 를 그리지 못해 썸네일과 원본 보기가 깨진다 */
+export const HEIC_JPEG_QUALITY = 0.9
+/** 큰 PDF 를 그림으로 바꿀 때 그리는 쪽 수 상한. 넘으면 그 줄을 실패로 둔다 */
+export const PDF_MAX_PAGES = 10
+/** PDF 를 그리는 배율. DARA 가 PyMuPDF 로 쓰던 2배와 같다 */
+export const PDF_RENDER_SCALE = 2
+/** PDF 한 쪽의 최대 폭(px). 2배로 그려도 이 폭을 넘지 않게 줄인다 */
+export const PDF_RENDER_MAX_WIDTH = 1600
 
 /** 초안 보존. 키는 이 제품 이름으로, 기간은 DARA 와 같은 24시간 */
 export const DRAFT_KEY = 'expense_ocr_draft'
@@ -80,13 +91,49 @@ export function draftKeyFor(userId: string | null | undefined): string | null {
   return userId ? `${DRAFT_KEY}:${userId}` : null
 }
 
-export type UploadPlan = { kind: 'as-is' } | { kind: 'downscale' } | { kind: 'reject'; reason: string }
+export type UploadPlan =
+  | { kind: 'as-is' } | { kind: 'downscale' } | { kind: 'heic-to-jpeg' } | { kind: 'pdf-to-jpeg' }
+  | { kind: 'reject'; reason: string }
 
-/** 올리기 전에 할 일. 4MB 이하는 그대로, 넘는 사진(PNG JPG WEBP)은 줄이고, 넘는 HEIC PDF 는 실패 */
+export function isHeic(file: Pick<FileLike, 'name' | 'type'>): boolean {
+  return HEIC_MIME.has(file.type) || HEIC_EXT.test(file.name)
+}
+
+function isPdf(file: Pick<FileLike, 'name' | 'type'>): boolean {
+  return file.type === 'application/pdf' || isPdfName(file.name)
+}
+
+/**
+ * 올리기 전에 할 일
+ * HEIC 는 크기와 상관없이 JPEG 으로 바꾼다, 4MB 이하 PDF 와 사진은 그대로, 넘는 PDF 는 JPEG 으로, 넘는 사진은 줄인다
+ */
 export function uploadPlan(file: FileLike): UploadPlan {
+  if (isHeic(file)) return { kind: 'heic-to-jpeg' }
   if (file.size <= UPLOAD_BODY_LIMIT_BYTES) return { kind: 'as-is' }
+  if (isPdf(file)) return { kind: 'pdf-to-jpeg' }
   const decodable = DECODABLE_MIME.has(file.type) || (!file.type && DECODABLE_EXT.test(file.name))
-  return decodable ? { kind: 'downscale' } : { kind: 'reject', reason: UPLOAD_LIMIT.tooLargeToUpload }
+  return decodable ? { kind: 'downscale' } : { kind: 'reject', reason: UPLOAD_LIMIT.shrinkFailed }
+}
+
+/** PDF 한 쪽을 그릴 배율. 2배가 기본이고 폭이 상한을 넘으면 그만큼 낮춘다 */
+export function pdfPageScale(pageWidth: number): number {
+  if (!(pageWidth > 0)) return PDF_RENDER_SCALE
+  return Math.min(PDF_RENDER_SCALE, PDF_RENDER_MAX_WIDTH / pageWidth)
+}
+
+/** 쪽을 세로로 이어 붙인 판의 크기. 폭은 가장 넓은 쪽, 높이는 합 */
+export function stackedSize(pages: readonly { width: number; height: number }[]): { width: number; height: number } {
+  return {
+    width: pages.reduce((m, p) => Math.max(m, Math.round(p.width)), 0),
+    height: pages.reduce((s, p) => s + Math.round(p.height), 0),
+  }
+}
+
+/** 이어 붙인 그림을 더 줄일 때의 크기. 긴 변이 아니라 폭을 기준으로 줄여 세로로 긴 그림이 실처럼 가늘어지지 않게 한다 */
+export function fitWidth(width: number, height: number, max: number = DOWNSCALE_MAX_SIDE / 2): { width: number; height: number } {
+  if (width <= max || width <= 0) return { width, height }
+  const scale = max / width
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
 }
 
 /** 긴 변이 max 를 넘으면 비율을 지켜 줄인 크기, 아니면 그대로 */
@@ -182,24 +229,38 @@ export function failedItem(filename: string, error: string, clientId: string = f
   }
 }
 
+/** 한 줄을 가르는 표지들. 이미지 해시와 내용 키(사용일시 + 총액, DARA dedup_service 와 같은 규칙) */
+function marksOf(r: Pick<ScanItem, 'imageHash' | 'useDate' | 'totalAmount' | 'businessNumber'>): string[] {
+  const marks: string[] = []
+  if (r.imageHash) marks.push(`h:${r.imageHash}`)
+  const key = contentKey(r.useDate, r.totalAmount, r.businessNumber)
+  if (key) marks.push(`c:${key}`)
+  return marks
+}
+
 /**
- * 중복 표시. 같은 이미지가 앞서 있으면 그 파일명, 아니면 서버가 알려 준 저장된 내역.
- * 중복 줄은 선택을 풀어 둔다. seed 는 이미 검토 표에 있는 줄의 이미지다(추가, 다시 시도).
+ * 중복 표시. 같은 이미지이거나 같은 사용일시와 총액인 줄이 앞서 있으면 그 파일명, 아니면 서버가 알려 준 저장된 내역.
+ * 같은 영수증을 다시 찍은 사진은 해시가 달라도 내용 키로 잡힌다(DARA batch 와 같다).
+ * 중복 줄은 선택을 풀어 둔다. seed 는 이미 검토 표에 있는 줄의 표지다(추가, 다시 시도).
  */
 export function markDuplicates(items: readonly ScanItem[], seed: ReadonlyMap<string, string> = new Map()): ScanItem[] {
   const seen = new Map(seed)
   return items.map((r) => {
     if (r.error) return r
-    const hash = r.imageHash
-    const duplicateOf = hash && seen.has(hash) ? (seen.get(hash) ?? null) : r.duplicateOf
-    if (hash && !seen.has(hash)) seen.set(hash, r.filename)
+    const marks = marksOf(r)
+    const hit = marks.find((m) => seen.has(m))
+    const duplicateOf = hit ? (seen.get(hit) ?? null) : r.duplicateOf
+    for (const m of marks) if (!seen.has(m)) seen.set(m, r.filename)
     return { ...r, duplicateOf, selected: !duplicateOf }
   })
 }
 
 function hashSeed(items: readonly ScanItem[]): Map<string, string> {
   const m = new Map<string, string>()
-  for (const r of items) if (!r.error && r.imageHash && !m.has(r.imageHash)) m.set(r.imageHash, r.filename)
+  for (const r of items) {
+    if (r.error) continue
+    for (const mark of marksOf(r)) if (!m.has(mark)) m.set(mark, r.filename)
+  }
   return m
 }
 

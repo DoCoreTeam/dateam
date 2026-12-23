@@ -6,8 +6,9 @@ import {
   deselectFiles, includeDuplicates, serializeDraft, parseDraft, runPool, filenameFromDisposition, imageUrl,
   totalMegabytes, dateWithDay, money, DRAFT_MAX_AGE_MS, MAX_FILE_BYTES, type ScanItem,
   fileKey, conflictClientIds, draftKeyFor, uploadPlan, fitWithin, jpgName, UPLOAD_BODY_LIMIT_BYTES, DRAFT_KEY,
+  fitWidth, pdfPageScale, stackedSize, PDF_MAX_PAGES,
 } from './upload-logic.ts'
-import { UPLOAD_LIMIT } from '../../../lib/terms/expense-upload.ts'
+import { UPLOAD_LIMIT, UPLOAD_ZONE } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
 
 const EM_DASH = String.fromCharCode(0x2014)
@@ -44,25 +45,27 @@ test('실패 사유: 서버 사유가 먼저, 상태별 문구, 화면 말에 �
   assert.match(describeScanError({ kind: 'timeout' }), /200초/)
   assert.match(describeScanError({ kind: 'http', status: 413 }), /15MB/)
   assert.match(describeScanError({ kind: 'http', status: 401 }), /로그인/)
-  assert.match(describeScanError({ kind: 'http', status: 502 }), /502/)
-  assert.match(describeScanError({ kind: 'http', status: 418 }), /HTTP 418/)
+  assert.match(describeScanError({ kind: 'http', status: 502 }), /서버가 영수증을 처리하지 못했습니다/)
+  assert.doesNotMatch(describeScanError({ kind: 'http', status: 502 }), /502/)
+  assert.match(describeScanError({ kind: 'http', status: 418 }), /^영수증을 처리하지 못했습니다/)
+  assert.doesNotMatch(describeScanError({ kind: 'http', status: 418 }), /418/)
   for (const s of [describeScanError({ kind: 'network' }), describeScanError({ kind: 'timeout' })]) assert.ok(!s.includes(EM_DASH))
 })
 
 test('같은 업로드 안의 같은 이미지는 앞 파일명으로, 서버 중복은 그대로, 중복은 선택 해제', () => {
-  const out = markDuplicates([item('a.png'), item('b.png'), item('c.png', { imageHash: 'h2', duplicateOf: '저장된 정산 내역' }), failedItem('d.png', '실패')])
+  const out = markDuplicates([item('a.png'), item('b.png'), item('c.png', { imageHash: 'h2', totalAmount: 22000, duplicateOf: '저장된 정산 내역' }), failedItem('d.png', '실패')])
   assert.deepEqual(out.map((r) => [r.duplicateOf, r.selected]), [[null, true], ['a.png', false], ['저장된 정산 내역', false], [null, false]])
 })
 
 test('추가 파일: 있는 파일명은 빼고 있던 줄과 같은 이미지는 중복', () => {
   const prev = markDuplicates([item('a.png')])
-  const out = mergeAdded(prev, [item('a.png'), item('z.png'), item('y.png', { imageHash: 'h9' })])
+  const out = mergeAdded(prev, [item('a.png'), item('z.png'), item('y.png', { imageHash: 'h9', totalAmount: 9000 })])
   assert.deepEqual(out.map((r) => [r.filename, r.duplicateOf]), [['a.png', null], ['z.png', 'a.png'], ['y.png', null]])
 })
 
 test('다시 시도한 줄은 파일명 자리에 끼운다', () => {
   const prev = [item('a.png'), failedItem('b.png', 'x')]
-  const out = replaceRetried(prev, [item('b.png', { imageHash: 'h3' })])
+  const out = replaceRetried(prev, [item('b.png', { imageHash: 'h3', totalAmount: 3000 })])
   assert.equal(out[1].error, undefined)
   assert.equal(out[1].selected, true)
 })
@@ -172,7 +175,7 @@ test('같은 이름 두 파일: 추가 다시시도 선택해제가 서로를 �
   assert.equal(mergeAdded([one], [two]).length, 2)
   assert.equal(mergeAdded([one], [{ ...one }]).length, 1)
   // 다시 시도: 실패한 줄만 바뀐다
-  const retried = replaceRetried([one, two], [itemFromScan('IMG.jpg', scan({ imageHash: 'h2' }), 'IMG.jpg::20::2')])
+  const retried = replaceRetried([one, two], [itemFromScan('IMG.jpg', scan({ imageHash: 'h2', totalAmount: 2000 }), 'IMG.jpg::20::2')])
   assert.deepEqual(retried.map((r) => [r.clientId, r.imageHash, Boolean(r.error)]), [['IMG.jpg::10::1', 'h1', false], ['IMG.jpg::20::2', 'h2', false]])
   // 409: 보낸 본문의 순번으로 찾아 그 줄만 푼다
   const ids = conflictClientIds(retried, [{ index: 1, filename: 'IMG.jpg' }])
@@ -191,17 +194,61 @@ test('초안 키는 사용자 id 를 붙이고, 모르면 보관하지 않는다
   assert.equal(draftKeyFor(''), null)
 })
 
-test('4MB 를 넘으면: 사진은 줄이고 HEIC PDF 는 그 줄을 실패로', () => {
+test('올리기 전 할 일: HEIC 는 크기와 상관없이 JPG 로, 4MB 넘는 사진은 줄이고 PDF 는 JPG 로', () => {
   const big = UPLOAD_BODY_LIMIT_BYTES + 1
   assert.deepEqual(uploadPlan({ name: 'a.png', size: UPLOAD_BODY_LIMIT_BYTES, type: 'image/png' }), { kind: 'as-is' })
+  assert.deepEqual(uploadPlan({ name: 'a.pdf', size: UPLOAD_BODY_LIMIT_BYTES, type: 'application/pdf' }), { kind: 'as-is' })
   for (const [name, type] of [['a.png', 'image/png'], ['a.jpg', 'image/jpeg'], ['a.webp', 'image/webp'], ['a.webp', '']]) {
     assert.deepEqual(uploadPlan({ name, size: big, type }), { kind: 'downscale' }, name)
   }
-  for (const [name, type] of [['a.heic', 'image/heic'], ['a.heif', 'image/heif'], ['a.pdf', 'application/pdf']]) {
-    assert.deepEqual(uploadPlan({ name, size: big, type }), { kind: 'reject', reason: UPLOAD_LIMIT.tooLargeToUpload }, name)
+  // Chrome 은 HEIC 를 그리지 못하므로 작은 HEIC 도 바꾼다, 확장자만 있고 형식이 비어도 같다
+  for (const [name, type, size] of [['a.heic', 'image/heic', 10], ['a.heif', 'image/heif', big], ['IMG_1.HEIC', '', 10]] as const) {
+    assert.deepEqual(uploadPlan({ name, size, type }), { kind: 'heic-to-jpeg' }, name)
   }
-  assert.ok(!UPLOAD_LIMIT.tooLargeToUpload.includes(EM_DASH))
-  assert.ok(!UPLOAD_LIMIT.shrinkFailed.includes(EM_DASH))
+  for (const [name, type] of [['a.pdf', 'application/pdf'], ['a.PDF', '']]) {
+    assert.deepEqual(uploadPlan({ name, size: big, type }), { kind: 'pdf-to-jpeg' }, name)
+  }
+  assert.deepEqual(uploadPlan({ name: 'a.gif', size: big, type: 'image/gif' }), { kind: 'reject', reason: UPLOAD_LIMIT.shrinkFailed })
+  for (const msg of [UPLOAD_LIMIT.shrinkFailed, UPLOAD_LIMIT.heicFailed, UPLOAD_LIMIT.pdfFailed, UPLOAD_LIMIT.pdfShrinkFailed, UPLOAD_LIMIT.pdfTooManyPages(PDF_MAX_PAGES)]) {
+    assert.ok(!msg.includes(EM_DASH), msg)
+    assert.ok(!msg.includes('!'), msg)
+  }
+})
+
+test('크기 안내는 실제 상한과 같다: 받는 상한 15MB, 그대로 보내는 상한 4MB', () => {
+  assert.ok(UPLOAD_ZONE.accepts.includes(`${MAX_FILE_BYTES / 1024 / 1024}MB`), UPLOAD_ZONE.accepts)
+  assert.ok(UPLOAD_ZONE.rejectedSize.includes(`${MAX_FILE_BYTES / 1024 / 1024}MB`))
+  const bodyMb = `${UPLOAD_BODY_LIMIT_BYTES / 1024 / 1024}MB`
+  for (const msg of [UPLOAD_LIMIT.shrinkFailed, UPLOAD_LIMIT.pdfFailed, UPLOAD_LIMIT.pdfShrinkFailed, UPLOAD_LIMIT.pdfTooManyPages(PDF_MAX_PAGES)]) {
+    assert.ok(msg.includes(bodyMb), msg)
+  }
+  assert.ok(UPLOAD_LIMIT.pdfTooManyPages(PDF_MAX_PAGES).includes(`${PDF_MAX_PAGES}쪽`))
+})
+
+test('PDF 쪽 그리기: 2배, 폭 상한, 이어 붙인 판 크기, 폭 기준 줄이기', () => {
+  assert.equal(pdfPageScale(595), 2)
+  assert.equal(pdfPageScale(1600), 1)
+  assert.equal(pdfPageScale(0), 2)
+  assert.deepEqual(stackedSize([{ width: 1190.4, height: 1684 }, { width: 1000, height: 500.6 }]), { width: 1190, height: 2185 })
+  assert.deepEqual(fitWidth(2400, 12000), { width: 1200, height: 6000 })
+  assert.deepEqual(fitWidth(1000, 9000), { width: 1000, height: 9000 })
+})
+
+test('한 번에 올린 파일 안: 사진이 달라도 사용일시와 총액이 같으면 중복', () => {
+  const out = markDuplicates([
+    item('a.jpg', { imageHash: 'h1' }),
+    item('b.jpg', { imageHash: 'h2' }),
+    item('c.jpg', { imageHash: 'h3', totalAmount: 12000 }),
+    item('d.jpg', { imageHash: 'h4', useDate: '2026.11.04.12:00:00' }),
+  ])
+  assert.deepEqual(out.map((r) => r.duplicateOf), [null, 'a.jpg', null, null])
+  assert.deepEqual(out.map((r) => r.selected), [true, false, true, true])
+  // 해시가 없어도 (서버가 못 준 경우) 내용 키로 잡는다
+  const noHash = markDuplicates([item('x.png', { imageHash: '' }), item('y.png', { imageHash: '' })])
+  assert.deepEqual(noHash.map((r) => r.duplicateOf), [null, 'x.png'])
+  // 사용일시를 못 읽은 줄은 내용 키를 만들지 않는다, 금액만 같다고 묶지 않는다
+  const noDate = markDuplicates([item('p.png', { imageHash: 'p', useDate: '' }), item('q.png', { imageHash: 'q', useDate: '' })])
+  assert.deepEqual(noDate.map((r) => r.duplicateOf), [null, null])
 })
 
 test('줄이는 크기는 긴 변 2400px, 비율 유지, 작으면 그대로', () => {
