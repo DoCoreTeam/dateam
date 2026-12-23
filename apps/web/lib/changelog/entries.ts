@@ -36,6 +36,21 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.118',
+    date: '2026-12-23',
+    title: '영수증 정산이 더 많은 파일을 받고, 화면이 더 잘 읽히고 덜 멈춰요',
+    items: [
+      { kind: 'fix', emoji: '📱', headline: '아이폰 사진(HEIC)과 큰 PDF 도 그대로 올릴 수 있어요', detail: 'HEIC 사진은 올릴 때 JPG 로 바꿔 미리보기와 원본 보기가 잘 보여요. 4MB 넘는 PDF 는 쪽을 이어 붙인 그림으로 바꿔 올려요.' },
+      { kind: 'fix', emoji: '⏳', headline: '한 번에 많이 올려도 중간에 실패하지 않아요', detail: 'AI 가 1분에 읽을 수 있는 양을 넘으면 몇 초 기다렸다가 저절로 이어서 읽어요. 기다리는 동안 남은 시간이 보이고 취소도 돼요.' },
+      { kind: 'improve', emoji: '🔄', headline: '잘못 읽힌 영수증은 다시 읽기로 고쳐요', detail: '검토 표에서 줄마다 다시 읽기를 누르면 AI 가 그 영수증을 처음부터 다시 읽어요. 직접 고친 값이 있으면 덮기 전에 물어봐요.' },
+      { kind: 'improve', emoji: '🧾', headline: '리뷰 모드에서 PDF 영수증도 보이고 단축키가 어디서나 들어요', detail: 'Esc 는 원본부터 닫고, 저장하고 다음은 창 어디서나 Ctrl 또는 Cmd+Enter 로 돼요.' },
+      { kind: 'improve', emoji: '☑️', headline: '거른 영수증을 한 번에 다 골라 받을 수 있어요', detail: '한 쪽을 다 고르면 거른 결과 전체를 고르는 단추가 나와요. 보기만 할 수 있는 분에게는 바꾸는 단추가 꺼지고 이유가 보여요.' },
+      { kind: 'improve', emoji: '👀', headline: '글자와 안내가 더 잘 읽혀요', detail: '연한 안내 글자와 경고, 성공 표시를 진하게 바꿨고 화면과 탭마다 무엇을 하는 곳인지 한 줄 설명을 달았어요.' },
+      { kind: 'improve', emoji: '🔁', headline: '같은 영수증을 다시 찍은 사진도 중복으로 잡아요', detail: '한 번에 올린 파일 안에서도 사용일시와 금액이 같으면 중복으로 알려 드려요.' },
+      { kind: 'improve', emoji: '⌨️', headline: '영수증 판독 다시 읽기를 teamda 에서도 할 수 있어요', detail: 'teamda work expense scan 에 --fresh 1 을 주면 저장된 판독을 건너뛰고 다시 읽어요.', developer: true },
+    ],
+  },
+  {
     version: '0.11.117',
     date: '2026-12-22',
     title: '영수증을 올리면 AI 가 읽어 정산서 엑셀과 영수증 묶음을 만들어 드려요',
