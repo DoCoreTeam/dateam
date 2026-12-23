@@ -5,8 +5,8 @@
 .vendor { font-weight: 700; color: var(--text); }
 .num { font-variant-numeric: tabular-nums; color: var(--text); }
 .muted { color: var(--text-muted); font-size: var(--fs-sm); }
-.fileName { color: var(--text-faint); font-size: var(--fs-xs); word-break: break-all; }
-.status { margin: 0; color: var(--success); font-size: var(--fs-sm); }
+.fileName { color: var(--text-muted); font-size: var(--fs-xs); word-break: break-all; }
+.status { margin: 0; color: var(--success-text); font-size: var(--fs-sm); }
 .error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
 
 .editor {

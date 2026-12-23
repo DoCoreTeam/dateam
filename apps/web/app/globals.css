@@ -102,6 +102,10 @@
   --info: #2563eb; --info-bg: #eff6ff; --info-border: #bfdbfe;
   /* 솔리드 상태색 배경 위 글씨(흰색 고정 — 두 테마 공통) */
   --success-fg: var(--nb-white); --danger-fg: var(--nb-white); --warning-fg: var(--nb-white); --info-fg: var(--nb-white);
+  /* 밝은 바탕 위 상태 글자(경고 성공). --warning --success 는 흰 바탕에서 3.2:1 이라 글자로 못 쓴다
+     이 값은 모든 테마의 밝은 바탕(--color-bg --surface-bg --surface-muted --brand-soft --*-bg)에서 5.6:1 이상
+     가드 lib/ui/expense-contrast.test.ts */
+  --warning-text: #92400e; --success-text: #166534;
 
   --duration-fast: 120ms;
   --duration-normal: 240ms;

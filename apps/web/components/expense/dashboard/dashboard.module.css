@@ -20,7 +20,7 @@
 .sectionTitle { margin: 0; font-size: var(--fs-lg); font-weight: 700; color: var(--text); }
 .detail { display: grid; gap: 2px; min-width: 0; }
 .detailMain { display: inline-flex; align-items: baseline; gap: var(--space-2); color: var(--text); font-weight: 600; }
-.fileId { color: var(--text-faint); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.fileId { color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .detailSub { color: var(--text-muted); font-size: var(--fs-xs); }
 .num { font-variant-numeric: tabular-nums; color: var(--text); }
 .muted { color: var(--text-muted); font-size: var(--fs-sm); }
