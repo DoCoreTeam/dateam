@@ -59,10 +59,18 @@
 .bigTotal small { margin-left: var(--space-2); font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
 .right { text-align: right; }
 .actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+/* 아래 고정 바. 스크롤 컨테이너(main.page-inner)는 아래 여백(--page-end-space)을 두는데
+ * sticky 는 제자리보다 아래로는 안 내려가므로, 바가 그 여백 위에 있으면 끝까지 내렸을 때 여백만큼 떠오른다.
+ * 그래서 바를 담은 묶음을 그 여백만큼 아래로 늘려 바의 제자리를 스크롤 끝에 두고(margin-bottom 음수),
+ * 바 위에는 여백에서 바 높이를 뺀 만큼 비워 표의 마지막 줄이 다른 화면처럼 Dock 위에서 끝나게 한다.
+ * bottom 음수는 스크롤 도중 바닥에 붙이는 값이고, 오른쪽 안쪽 여백은 Dock 자리를 비운다 */
+.stack:has(> .stickyBar) { margin-bottom: calc(-1 * var(--page-end-space, 0px)); }
 .stickyBar {
-  position: sticky; bottom: 0; z-index: 5;
+  --sticky-bar-h: calc(2 * var(--space-3) + var(--control-h) + var(--border-w));
+  margin-top: max(0px, calc(var(--page-end-space, 0px) - var(--sticky-bar-h) - var(--space-4)));
+  position: sticky; bottom: calc(-1 * var(--page-end-space, 0px)); z-index: 5;
   display: flex; gap: var(--space-2); justify-content: flex-end; flex-wrap: wrap;
-  padding: var(--space-3) 0; background: var(--color-bg); border-top: var(--border-w) solid var(--border-subtle);
+  padding: var(--space-3) var(--dock-safe-inline, 0px) var(--space-3) 0; background: var(--color-bg); border-top: var(--border-w) solid var(--border-subtle);
 }
 .grow { flex: 1; justify-content: center; }
 

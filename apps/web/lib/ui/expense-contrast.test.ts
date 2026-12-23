@@ -13,6 +13,7 @@ const ROOT = join(import.meta.dirname, '..', '..', 'components', 'expense')
 
 function cssFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    if (name === 'node_modules' || name.startsWith('.')) return []
     const p = join(dir, name)
     if (statSync(p).isDirectory()) return cssFiles(p)
     return p.endsWith('.css') ? [p] : []
@@ -103,4 +104,32 @@ test('판정 함수가 흐린 글자와 상태색 글자를 잡고 배경색은 
   assert.deepEqual(weakTextColor('.ok { background-color: var(--success); color: var(--success-fg); }'), [])
   assert.deepEqual(weakTextColor('.ok { color: var(--warning-text); }'), [])
   assert.ok(contrast('#d97706', '#ffffff') < MIN_TEXT_CONTRAST)
+})
+
+
+// 아래 하나는 P0192 I04h
+// 검토 표의 중복 알약(status-pill-warn)과 채움 알약(status-pill-ok)이 3.07:1, 3.15:1 이었다 (실브라우저 실측)
+// 알약은 globals.css 공용 규칙이라 영수증 정산 CSS 만 보는 위 가드가 못 봤다
+
+const SCAN_REVIEW = join(ROOT, 'upload', 'ScanReviewTable.tsx')
+const PILL_CLASSES = ['status-pill-ok', 'status-pill-warn']
+
+/** globals.css 에서 이 선택자 하나만 가진 규칙의 본문 */
+function ruleBody(css: string, cls: string): string | null {
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim().split(/\s*,\s*/).includes(`.${cls}`)) return m[2]
+  }
+  return null
+}
+
+test('검토 표가 쓰는 성공 경고 알약의 글자색이 4.5:1 이상인 -text 토큰이다', () => {
+  const css = readFileSync(GLOBALS, 'utf8')
+  const tsx = readFileSync(SCAN_REVIEW, 'utf8')
+  for (const cls of PILL_CLASSES) {
+    assert.ok(tsx.includes(cls), `검토 표가 ${cls} 를 안 쓴다. 가드 대상을 다시 확인`)
+    const body = ruleBody(css, cls)
+    assert.ok(body, `globals.css 에 .${cls} 규칙이 없다`)
+    assert.deepEqual(weakTextColor(`.${cls}{${body}}`), [], `.${cls} 가 흐린 글자색을 쓴다`)
+    assert.match(body, /(^|[;\s])color:\s*var\(--(success|warning)-text\)/, `.${cls} 글자색이 -text 토큰이 아니다`)
+  }
 })

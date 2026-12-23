@@ -106,11 +106,20 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
     try {
       await deleteReceipt(row.id, EXPENSE_LIST.bulkDeleteFail)
       setEditingId(null)
-      setStatus({ kind: 'ok', text: EXPENSE_LIST.deleted })
+      say({ kind: 'ok', text: EXPENSE_LIST.deleted })
       await mutate()
     } catch (e) {
-      setStatus({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.bulkDeleteFail })
+      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.bulkDeleteFail })
     }
+  }
+
+  // 선택 삭제가 다 되면 한 건 삭제와 같은 알림 줄에 건수를 말한다. 실패가 있으면 아래 결과 판이 맡는다
+  const bulkDone = bulkDelete.result && bulkDelete.result.failed.length === 0 ? bulkDelete.result.ok : null
+  const shownStatus = status ?? (bulkDone !== null ? { kind: 'ok' as const, text: EXPENSE_LIST.bulkDeleteDone(bulkDone) } : null)
+  // 다른 알림이 나오면 지난 선택 삭제 알림은 걷는다 (실패 결과 판은 사용자가 닫을 때까지 둔다)
+  function say(next: typeof status) {
+    setStatus(next)
+    if (bulkDone !== null) bulkDelete.clearResult()
   }
 
   async function removeSelected() {
@@ -118,13 +127,14 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
     const ids = chosenIds
     if (ids.length === 0) return
     if (!await ask.confirm({ title: EXPENSE_LIST.bulkDeleteConfirm(ids.length), body: EXPENSE_LIST.deleteBody, confirmLabel: EXPENSE_LIST.remove, danger: true })) return
+    say(null)
     await bulkDelete.start(ids)
   }
 
   function downloadChosen(format: 'excel' | 'zip') {
     // 창구(readExportInput)가 한 번에 받는 상한과 같은 값이다. 넘으면 보내기 전에 이유를 보인다
     if (chosenIds.length > MAX_RECEIPTS_PER_SETTLEMENT) {
-      setStatus({ kind: 'error', text: EXPENSE_LIST.tooManyToDownload(MAX_RECEIPTS_PER_SETTLEMENT) })
+      say({ kind: 'error', text: EXPENSE_LIST.tooManyToDownload(MAX_RECEIPTS_PER_SETTLEMENT) })
       return
     }
     void runDownload(() => downloadSelected(chosenIds, format, EXPENSE_LIST.downloadFail))
@@ -133,12 +143,12 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
   async function runDownload(job: () => Promise<number>) {
     if (downloading) return
     setDownloading(true)
-    setStatus(null)
+    say(null)
     try {
       const missing = await job()
-      if (missing > 0) setStatus({ kind: 'error', text: EXPENSE_LIST.missingImages(missing) })
+      if (missing > 0) say({ kind: 'error', text: EXPENSE_LIST.missingImages(missing) })
     } catch (e) {
-      setStatus({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.downloadFail })
+      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.downloadFail })
     } finally { setDownloading(false) }
   }
 
@@ -231,9 +241,9 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
 
       {!canWrite && <p className={styles.muted} role="note">{EXPENSE_LIST.readOnlyNote}</p>}
 
-      {status && (
-        <p className={status.kind === 'error' ? styles.error : styles.status} role={status.kind === 'error' ? 'alert' : 'status'}>
-          {status.text}
+      {shownStatus && (
+        <p className={shownStatus.kind === 'error' ? styles.error : styles.status} role={shownStatus.kind === 'error' ? 'alert' : 'status'}>
+          {shownStatus.text}
         </p>
       )}
 
@@ -268,7 +278,7 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
             onSave={async (patch) => {
               await saveRow(r.id, patch)
               setEditingId(null)
-              setStatus({ kind: 'ok', text: EXPENSE_LIST.saved })
+              say({ kind: 'ok', text: EXPENSE_LIST.saved })
             }}
           />
         ) : null)}

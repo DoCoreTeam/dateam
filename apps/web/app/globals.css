@@ -9657,8 +9657,9 @@ label.intake-tool-btn {
   padding: 2px var(--space-2); min-height: 20px;
   border: var(--border-w-2) solid transparent;
 }
-.status-pill-ok { background: var(--success-bg); color: var(--success); border-color: var(--success-border); }
-.status-pill-warn { background: var(--warning-bg); color: var(--warning); border-color: var(--warning-border); }
+/* 성공 경고는 글자색만 -text 를 쓴다. --success --warning 은 흰 바탕에서 3.0~3.3:1 이라 작은 글자로 못 읽는다 (P0192 I04h) */
+.status-pill-ok { background: var(--success-bg); color: var(--success-text); border-color: var(--success-border); }
+.status-pill-warn { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
 .status-pill-danger { background: var(--danger-bg);  color: var(--danger);  border-color: var(--danger-border); }
 .status-pill-info { background: var(--info-bg);    color: var(--info);    border-color: var(--info-border); }
 .status-pill-neutral { background: var(--surface-muted); color: var(--text-muted); border-color: var(--border-color); }
@@ -10049,12 +10050,22 @@ label.intake-tool-btn {
  * 끝까지 스크롤해도 마지막 행 버튼이 Dock 아래 남아 클릭이 어시스턴트로 갔다(#73). */
 .app-shell { --dock-safe-area: max(5.5rem, var(--dock-height, 0px)); }
 
+/* 본문 아래 끝 여백과 Dock 가로 자리.
+ * --page-end-space 는 main 의 padding-bottom 그 값이다. 스크롤 컨테이너 안의 sticky bottom:0 은
+ * 이 여백만큼 바닥에서 떠 버리므로(실측 196px, /expense/upload 검토), 바닥에 붙여야 하는 고정 바는
+ * bottom 을 이 값의 음수로 준다. --dock-safe-inline 은 FAB 한 개 폭(.intake-fab 3.5rem)과 코너 여백이고,
+ * 바닥에 붙은 바가 오른쪽 단추를 Dock 아래 깔지 않게 그만큼 비운다. */
+.app-shell {
+  --page-end-space: calc(var(--dock-safe-area) + var(--space-6));
+  --dock-safe-inline: calc(3.5rem + var(--space-4));
+}
+
 /* 본문 끝이 Dock에 가리지 않게 한다.
  * 이 토큰은 예전부터 선언돼 있었지만 **아무도 쓰지 않았다** — 그래서 목록 마지막 줄의
  * '지켜보기' 같은 버튼이 Dock에 덮여 아예 눌리지 않았다(실측 /ci/monitoring).
  * 스크롤 컨테이너는 셸의 main이므로 여백도 거기에 준다(화면마다 손으로 넣지 않는다).
  * 일간 fullpane은 main이 스크롤하지 않고 내부 shell이 높이를 점유하므로 제외한다. */
-main.page-inner { padding-bottom: calc(var(--dock-safe-area) + var(--space-6)); }
+main.page-inner { padding-bottom: var(--page-end-space); }
 main.page-inner.daily-fullpane-main { padding-bottom: var(--space-6); }
 
 /* 셸 좌측하단 워크스페이스 표시 — CI처럼 워크스페이스 안에 있을 때만 */
