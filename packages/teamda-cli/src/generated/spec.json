@@ -4,7 +4,7 @@
   "title": "사내 자동화 API",
   "version": "1",
   "description": "지금 배포된 사내 자동화 API 의 엔드포인트 전체입니다. 모든 요청에 X-API-Key 헤더(또는 Authorization: Bearer <키>)가 필요하고, 키는 「내 키 관리」에서 발급합니다. 배포가 바뀌면 이 스펙도 함께 바뀌므로 코드 생성 전에 다시 받아 쓰세요.",
-  "x-spec-hash": "ca794a046f03dc50"
+  "x-spec-hash": "15f61b4aec1bbfdf"
  },
  "servers": [
   {
@@ -58302,7 +58302,7 @@
   "/expense/scan": {
    "post": {
     "operationId": "work.expense.scan",
-    "summary": "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64)",
+    "summary": "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64), fresh=1 이면 저장된 판독을 건너뛰고 다시 읽는다",
     "tags": [
      "work"
     ],
@@ -58311,6 +58311,14 @@
     "x-kind": "route",
     "x-internal": "/api/expense/scan",
     "parameters": [
+     {
+      "name": "fresh",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     },
      {
       "name": "dryRun",
       "in": "query",

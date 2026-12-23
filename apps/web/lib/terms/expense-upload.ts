@@ -184,3 +184,16 @@ export const REVIEW_TABLE = {
   expenseMissing: '지출내역 없음',
   expenseRequired: '지출내역을 입력해야 정산서를 만들 수 있습니다.',
 } as const
+
+/** 검토 표 줄마다의 다시 읽기. 저장된 판독을 쓰지 않고 원래 파일을 AI 로 다시 읽는다 */
+export const RESCAN = {
+  run: '다시 읽기',
+  running: progress('다시 읽기'),
+  hint: '저장된 판독 결과를 쓰지 않고 이 영수증을 AI 로 다시 읽어 카드, 날짜, 업체명, 금액을 새로 채웁니다',
+  label: (name: string) => `${name} 다시 읽기`,
+  noSource: '원본 파일이 이 창에 없어 다시 읽을 수 없습니다. 파일을 다시 올려 주세요.',
+  confirmTitle: '고친 값을 새로 읽은 값으로 바꿀까요?',
+  confirmBody: (name: string) => `${name}에서 고친 카드, 날짜, 업체명, 금액이 새로 읽은 값으로 바뀝니다. 지출내역, 참석자, 국가과제는 그대로 둡니다.`,
+  confirm: '다시 읽기',
+  done: (name: string) => `${name}을(를) 다시 읽었습니다.`,
+} as const

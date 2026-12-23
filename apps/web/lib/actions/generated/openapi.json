@@ -57508,7 +57508,7 @@
   "/expense/scan": {
    "post": {
     "operationId": "work.expense.scan",
-    "summary": "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64)",
+    "summary": "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64), fresh=1 이면 저장된 판독을 건너뛰고 다시 읽는다",
     "tags": [
      "work"
     ],
@@ -57517,6 +57517,14 @@
     "x-kind": "route",
     "x-internal": "/api/expense/scan",
     "parameters": [
+     {
+      "name": "fresh",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean"
+      }
+     },
      {
       "name": "dryRun",
       "in": "query",
@@ -61724,5 +61732,5 @@
    }
   }
  },
- "x-spec-hash": "62e03129a4fffd72"
+ "x-spec-hash": "98ee06de9ee30038"
 }

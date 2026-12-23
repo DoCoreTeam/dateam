@@ -54,3 +54,27 @@ export const EXPENSE_CARD_TYPES = ['법인카드', '개인카드'] as const
 
 /** 국책사업비 기본값 */
 export const EXPENSE_NO_NATIONAL_PROJECT = '해당사안없음'
+
+/** AI 판독 실패의 말 (lib/expense/ocr-parse.ts ocrFailureMessage 가 고른다). 내부 구조와 HTTP 번호를 싣지 않는다 */
+export const EXPENSE_OCR_MSG = {
+  badInput: '파일을 읽을 수 없습니다. 파일이 깨지지 않았는지 보고 다시 찍거나 다른 파일로 올려 주세요.',
+  blocked: (why: string): string => `AI 가 이 파일을 읽지 않았습니다 (${why}). 영수증만 보이게 다시 찍어 올려 주세요.`,
+  empty: '영수증에서 읽은 내용이 없습니다. 영수증 전체가 밝게 보이게 다시 찍어 올리거나 다시 읽기를 눌러 주세요.',
+  auth: 'AI 키가 거부됐습니다. 관리자 설정의 AI 키를 확인해 주세요.',
+  quota: 'AI 요청 한도를 넘었습니다. 1~2분 뒤 다시 시도하고, 계속되면 관리자 설정의 AI 키와 결제 등급을 확인해 주세요.',
+  noModel: '설정된 AI 모델을 쓸 수 없습니다. 관리자 설정의 AI 모델을 확인해 주세요.',
+  timeout: '영수증을 읽는 데 시간이 너무 걸렸습니다. 잠시 뒤 다시 시도해 주세요.',
+  badJson: 'AI 가 영수증 내용을 형식에 맞게 돌려주지 않았습니다. 다시 시도하거나 관리자 설정의 AI 모델을 확인해 주세요.',
+  other: 'AI 가 영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+} as const
+
+/** 차단 사유 코드를 사람이 읽는 말로. 모르는 코드는 other */
+export const EXPENSE_OCR_BLOCK_REASON: Readonly<Record<string, string>> = {
+  SAFETY: '안전 기준에 걸림',
+  IMAGE_SAFETY: '이미지 안전 기준에 걸림',
+  PROHIBITED_CONTENT: '금지된 내용으로 판단함',
+  BLOCKLIST: '금지어가 들어 있음',
+  SPII: '민감한 개인정보가 들어 있음',
+  RECITATION: '저작물 인용으로 판단함',
+  other: '공급자 기준에 걸림',
+}

@@ -2,6 +2,7 @@
 //
 // ocr.ts 는 server-only 라 시험이 못 연다. 그래서 판정만 여기 따로 둔다
 
+import { EXPENSE_OCR_BLOCK_REASON, EXPENSE_OCR_MSG } from '../terms/expense.ts'
 import {
   type CardType,
   estimateVat,
@@ -132,5 +133,28 @@ export function fromCachedJson(raw: unknown): ParsedReceipt {
     vat: storedVat === null ? base.vat : storedVat,
     vatCalculated,
     cardType: revalidateCardType(toText(o.card_type), base.cardNumber),
+  }
+}
+
+/**
+ * 아무것도 못 읽은 판독. 업체명 금액 일시 사업자번호가 다 비면 영수증을 읽은 것이 아니다.
+ * 이것을 성공으로 캐시에 넣으면 같은 파일을 다시 올려도 영영 빈 칸이 돌아온다
+ */
+export function isEmptyReceipt(r: ParsedReceipt): boolean {
+  return !r.vendorName && r.totalAmount === 0 && !r.useDate && !r.businessNumber
+}
+
+/** 공통 호출기의 실패 사유(GeminiFailureReason 글자)를 사람이 읽을 말로. 시험이 열 수 있게 여기 둔다 */
+export function ocrFailureMessage(reason: string, blockReason?: string | null): string {
+  switch (reason) {
+    case 'bad_input': return EXPENSE_OCR_MSG.badInput
+    case 'blocked': return EXPENSE_OCR_MSG.blocked(EXPENSE_OCR_BLOCK_REASON[blockReason ?? ''] ?? EXPENSE_OCR_BLOCK_REASON.other)
+    case 'auth': return EXPENSE_OCR_MSG.auth
+    case 'quota': return EXPENSE_OCR_MSG.quota
+    case 'no_model': return EXPENSE_OCR_MSG.noModel
+    case 'timeout': return EXPENSE_OCR_MSG.timeout
+    case 'bad_json':
+    case 'truncated': return EXPENSE_OCR_MSG.badJson
+    default: return EXPENSE_OCR_MSG.other
   }
 }

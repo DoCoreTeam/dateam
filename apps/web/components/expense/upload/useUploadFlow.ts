@@ -10,11 +10,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DuplicateReceipt } from '@/lib/expense/types'
 import { createClient } from '@/lib/supabase/client'
 import { EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
-import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR } from '@/lib/terms/expense-upload'
+import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR, RESCAN } from '@/lib/terms/expense-upload'
 import {
   SCAN_CONCURRENCY, DRAFT_KEY, runPool, itemFromScan, failedItem, markDuplicates, mergeAdded, replaceRetried,
   missingExpenseCount, buildSettlementInput, deselectFiles, conflictClientIds, parseDraft, serializeDraft, selectedItems,
-  draftKeyFor, fileKey,
+  draftKeyFor, fileKey, rescanSource, applyRescan,
   type ScanItem, type ProgressItem,
 } from './upload-logic'
 import { scanFile, createSettlement } from './api-client'
@@ -60,6 +60,9 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
   const [conflicts, setConflicts] = useState<DuplicateReceipt[] | null>(null)
   const [creating, setCreating] = useState(false)
   const [done, setDone] = useState<DoneInfo | null>(null)
+  // 다시 읽는 줄과 그 줄의 실패 사유. 실패해도 줄은 실패 배너로 옮기지 않고 있던 값을 남긴다
+  const [rescanning, setRescanning] = useState<ReadonlySet<string>>(() => new Set())
+  const [rescanErrors, setRescanErrors] = useState<Readonly<Record<string, string>>>({})
   const cancelRef = useRef({ cancelled: false, ctrl: new AbortController() })
   // 초안 키는 사용자 id 를 붙인다. 세션은 쿠키에서 읽으므로 네트워크를 안 탄다. 모르면 초안을 쓰지 않는다
   const [draftKey, setDraftKey] = useState<string | null>(null)
@@ -141,6 +144,29 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     }
   }, [retrySources, show])
 
+  const canRescan = useCallback((clientId: string) => rescanSource(files, clientId) !== null, [files])
+
+  /** 한 줄을 원래 파일로 다시 읽는다 (?fresh=1, 저장된 판독을 건너뜀) */
+  const rescanRow = useCallback(async (clientId: string) => {
+    const source = rescanSource(files, clientId)
+    if (!source) return
+    setRescanning((prev) => new Set([...prev, clientId]))
+    setRescanErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== clientId)))
+    try {
+      const out = await scanFile(source, undefined, { fresh: true })
+      if (out.ok) {
+        setItems((prev) => applyRescan(prev, clientId, itemFromScan(source.name, out.data, clientId)))
+        show('success', RESCAN.done(out.data.vendorName || source.name))
+      } else {
+        setRescanErrors((prev) => ({ ...prev, [clientId]: out.error }))
+      }
+    } catch {
+      setRescanErrors((prev) => ({ ...prev, [clientId]: SCAN_ERROR.other(0) }))
+    } finally {
+      setRescanning((prev) => new Set([...prev].filter((id) => id !== clientId)))
+    }
+  }, [files, show])
+
   const create = useCallback(async (allowDuplicates = false, override?: ScanItem[]) => {
     const working = override ?? items
     const missing = missingExpenseCount(working)
@@ -191,6 +217,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     setShowAdd(false)
     setConflicts(null)
     setDone(null)
+    setRescanErrors({})
     setStep('upload')
   }, [clearDraft])
 
@@ -198,6 +225,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     step, setStep, files, setFiles, items, setItems, batch, startScan, cancelScan,
     addFiles, setAddFiles, addBatch, isAdding, showAdd, setShowAdd, runAdd,
     isRetrying, canRetry: retrySources.length > 0, retryFailed,
+    rescan: { canRun: canRescan, running: rescanning, errors: rescanErrors, run: rescanRow },
     conflicts, setConflicts, creating, create, excludeAndCreate, done, reset,
   }
 }

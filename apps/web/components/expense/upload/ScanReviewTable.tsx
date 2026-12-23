@@ -3,12 +3,18 @@
 // OCR 검토 표 (spec 9.2). 표는 ListSurface 가 그리고, 정렬은 이 검토에서만 쓰므로 주소가 아니라 화면 상태에 둔다
 // 행을 누르면 그 아래에 편집 칸이 펼쳐진다. 봉사료 칸은 봉사료가 있는 줄이 하나라도 있을 때만 보인다
 import { useMemo, useState } from 'react'
+import { Loader2, RotateCw } from 'lucide-react'
 import ListSurface from '@/components/ui/list/ListSurface'
 import type { ColumnDef } from '@/components/ui/list/types'
 import type { ListQuery } from '@/lib/ui/list-query'
+import NbButton from '@/components/ui/nb/NbButton'
+import { useAskDialog } from '@/components/ui/useAskDialog'
 import { EXPENSE_FIELD } from '@/lib/terms/expense'
-import { REVIEW, REVIEW_TABLE, wonText } from '@/lib/terms/expense-upload'
-import { computeTotals, dateWithDay, hasServiceCharge, imageUrl, isPdfName, money, sortItems, supplyOf, type ScanItem } from './upload-logic'
+import { REVIEW, REVIEW_TABLE, RESCAN, wonText } from '@/lib/terms/expense-upload'
+import {
+  computeTotals, dateWithDay, hasServiceCharge, imageUrl, isPdfName, markEdited, money, needsRescanConfirm, sortItems, supplyOf,
+  type ScanItem,
+} from './upload-logic'
 import { CardPill } from '../receipts/CardPill'
 import ScanRowEditor from './ScanRowEditor'
 import styles from './upload.module.css'
@@ -19,6 +25,38 @@ interface Props {
   onOpenImage: (item: ScanItem) => void
   /** 원본 보기가 열려 있는지. 열려 있으면 편집 칸의 Esc 는 원본 보기만 닫는다 */
   imageOpen: boolean
+  /** 줄마다 다시 읽기 (useUploadFlow 의 rescan) */
+  rescan: RescanControl
+}
+
+export interface RescanControl {
+  canRun: (clientId: string) => boolean
+  running: ReadonlySet<string>
+  errors: Readonly<Record<string, string>>
+  run: (clientId: string) => Promise<void>
+}
+
+/** 다시 읽기 칸. 진행 중이면 돌고, 실패하면 그 줄에 사유를 남긴다. 원래 파일이 없으면 꺼지고 이유를 title 로 */
+function RescanCell({ item, rescan, onRun }: { item: ScanItem; rescan: RescanControl; onRun: () => void }) {
+  const running = rescan.running.has(item.clientId)
+  const available = rescan.canRun(item.clientId)
+  const error = rescan.errors[item.clientId]
+  return (
+    <span className={styles.nameCell}>
+      <NbButton
+        variant="ghost"
+        type="button"
+        disabled={running || !available}
+        title={available ? RESCAN.hint : RESCAN.noSource}
+        aria-label={RESCAN.label(item.vendorName || item.filename)}
+        onClick={(e) => { e.stopPropagation(); onRun() }}
+      >
+        {running ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <RotateCw size={14} aria-hidden />}
+        {' '}{running ? RESCAN.running : RESCAN.run}
+      </NbButton>
+      {error && !running && <span className={styles.rowError} role="alert" title={error}>{error}</span>}
+    </span>
+  )
 }
 
 const BASE_QUERY: ListQuery = { q: '', sort: { key: 'useDate', dir: 'asc' }, filters: {}, view: 'table', size: 100, mode: 'pages', page: 1 }
@@ -42,7 +80,7 @@ function Thumb({ item, onOpen }: { item: ScanItem; onOpen: () => void }) {
   )
 }
 
-function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void): ColumnDef<ScanItem>[] {
+function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void, rescanCell: (r: ScanItem) => React.ReactNode): ColumnDef<ScanItem>[] {
   const amount = (n: number) => <span className={styles.num}>{money(n)}</span>
   const cols: ColumnDef<ScanItem>[] = [
     { key: 'image', header: EXPENSE_FIELD.image, noLabel: true, cell: (r) => <Thumb item={r} onOpen={() => onOpenImage(r)} /> },
@@ -77,10 +115,12 @@ function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void):
   ]
   if (showService) cols.push({ key: 'serviceCharge', header: EXPENSE_FIELD.serviceCharge, align: 'right', cell: (r) => amount(r.serviceCharge) })
   cols.push({ key: 'supply', header: EXPENSE_FIELD.supplyAmount, align: 'right', sortable: true, cell: (r) => amount(supplyOf(r)) })
+  cols.push({ key: 'rescan', header: RESCAN.run, noLabel: true, cell: rescanCell })
   return cols
 }
 
-export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpen }: Props) {
+export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpen, rescan }: Props) {
+  const { ask, dialog } = useAskDialog()
   const [query, setQuery] = useState<ListQuery>(BASE_QUERY)
   const [editing, setEditing] = useState<string | null>(null)
 
@@ -88,7 +128,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
   const rows = useMemo(() => sortItems(ok, query.sort.key, query.sort.dir), [ok, query.sort.key, query.sort.dir])
   const showService = hasServiceCharge(items)
   const totals = computeTotals(items)
-  const columns = buildColumns(showService, onOpenImage)
+  const columns = buildColumns(showService, onOpenImage, (r) => <RescanCell item={r} rescan={rescan} onRun={() => void runRescan(r)} />)
 
   const selected = new Set(ok.filter((r) => r.selected).map(rowKey))
   const allSelected = ok.length > 0 && selected.size === ok.length
@@ -96,7 +136,24 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
   const toggle = (id: string) => onChange(items.map((r) => (r.clientId === id && !r.error ? { ...r, selected: !r.selected } : r)))
   const toggleAll = () => onChange(items.map((r) => (r.error ? r : { ...r, selected: !allSelected })))
 
-  function saveRow(next: ScanItem) {
+  /** 고친 판독 칸이 있거나 편집 칸이 열려 있으면 덮기 전에 묻는다. 편집 칸은 닫아 옛 값으로 다시 저장되지 않게 한다 */
+  async function runRescan(r: ScanItem) {
+    const editorOpen = editing === r.clientId
+    if (needsRescanConfirm(r, editorOpen)) {
+      const ok = await ask.confirm({
+        title: RESCAN.confirmTitle,
+        body: RESCAN.confirmBody(r.vendorName || r.filename),
+        confirmLabel: RESCAN.confirm,
+      })
+      if (!ok) return
+    }
+    if (editorOpen) setEditing(null)
+    await rescan.run(r.clientId)
+  }
+
+  function saveRow(saved: ScanItem) {
+    const before = items.find((r) => r.clientId === saved.clientId)
+    const next = before ? markEdited(before, saved) : saved
     onChange(items.map((r) => (r.clientId === next.clientId ? next : r)))
     const i = rows.findIndex((r) => r.clientId === next.clientId)
     const following = i >= 0 && i < rows.length - 1 ? rows[i + 1] : null
@@ -107,6 +164,8 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
 
   function toggleRow(r: ScanItem) {
     if (editing === r.clientId) { setEditing(null); return }
+    // 다시 읽는 동안 편집 칸을 열면 끝난 뒤 옛 값으로 저장된다
+    if (rescan.running.has(r.clientId)) return
     setEditing(r.clientId)
     if (r.imageHash) onOpenImage(r)
   }
@@ -150,6 +209,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
           <span>{EXPENSE_FIELD.supplyAmount} {wonText(money(totals.supply))}</span>
         </div>
       )}
+      {dialog}
     </div>
   )
 }

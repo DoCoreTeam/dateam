@@ -7,7 +7,7 @@
 import type { ReceiptScanResult, SettlementCreateInput, SettlementCreateResult, SettlementConflict } from '@/lib/expense/types'
 import { UPLOAD_LIMIT } from '@/lib/terms/expense-upload'
 import {
-  describeScanError, filenameFromDisposition, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
+  describeScanError, filenameFromDisposition, scanEndpoint, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
   DOWNSCALE_QUALITIES, HEIC_JPEG_QUALITY, PDF_MAX_PAGES, SCAN_TIMEOUT_MS, UPLOAD_BODY_LIMIT_BYTES,
 } from './upload-logic'
 import { missingImagesOf } from '../receipts/api'
@@ -141,8 +141,8 @@ export async function prepareForUpload(file: File): Promise<Prepared> {
   return downscale(file)
 }
 
-/** 한 장을 읽는다. 바깥 취소 신호와 200초 시간 제한을 함께 건다 */
-export async function scanFile(original: File, outer?: AbortSignal): Promise<ScanOutcome> {
+/** 한 장을 읽는다. 바깥 취소 신호와 200초 시간 제한을 함께 건다. fresh 면 저장된 판독을 건너뛰고 다시 읽는다 */
+export async function scanFile(original: File, outer?: AbortSignal, opts: { fresh?: boolean } = {}): Promise<ScanOutcome> {
   const prepared = await prepareForUpload(original)
   if (!prepared.ok) return { ok: false, error: prepared.error }
   const file = prepared.file
@@ -154,7 +154,7 @@ export async function scanFile(original: File, outer?: AbortSignal): Promise<Sca
   try {
     const form = new FormData()
     form.append('file', file)
-    const res = await fetch('/api/expense/scan', { method: 'POST', body: form, signal: ctrl.signal })
+    const res = await fetch(scanEndpoint(opts.fresh), { method: 'POST', body: form, signal: ctrl.signal })
     if (!res.ok) {
       return { ok: false, error: describeScanError({ kind: 'http', status: res.status, serverError: await serverError(res) }) }
     }

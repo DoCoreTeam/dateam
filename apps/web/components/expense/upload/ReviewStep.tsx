@@ -85,7 +85,7 @@ export default function ReviewStep({ flow }: { flow: UploadFlowState }) {
           <DuplicateBanner items={flow.items} onInclude={() => flow.setItems(includeDuplicates(flow.items))} />
           <FailureBanner items={flow.items} canRetry={flow.canRetry} retrying={flow.isRetrying} onRetry={() => void flow.retryFailed()} />
           {hasOk
-            ? <ScanReviewTable items={flow.items} onChange={flow.setItems} onOpenImage={setPreview} imageOpen={Boolean(preview?.imageHash)} />
+            ? <ScanReviewTable items={flow.items} onChange={flow.setItems} onOpenImage={setPreview} imageOpen={Boolean(preview?.imageHash)} rescan={flow.rescan} />
             : <EmptyState title={REVIEW.emptyTitle} description={REVIEW.emptyDesc} />}
         </div>
       </div>

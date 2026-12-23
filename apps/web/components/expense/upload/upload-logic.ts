@@ -74,6 +74,8 @@ export interface ScanItem {
   attendees?: string
   nationalProject?: string
   error?: string
+  /** 사용자가 판독 칸(카드, 날짜, 업체명, 금액)을 고쳤는지. 다시 읽기 전에 덮어도 되는지 묻는 근거 */
+  edited?: boolean
 }
 
 export type ProgressStatus = 'pending' | 'processing' | 'done' | 'error'
@@ -457,4 +459,52 @@ export function money(n: number, withUnit = false): string {
 
 export function isPdfName(name: string): boolean {
   return /\.pdf$/i.test(name)
+}
+
+/** 판독 창구 주소. fresh 면 저장된 판독을 건너뛰고 AI 로 다시 읽는다 (서버 ?fresh=1) */
+export function scanEndpoint(fresh = false): string {
+  return fresh ? '/api/expense/scan?fresh=1' : '/api/expense/scan'
+}
+
+/** AI 가 채우는 칸. 지출내역, 참석자, 국가과제는 사람이 넣는 칸이라 다시 읽어도 그대로 둔다 */
+const OCR_FIELDS = ['cardType', 'cardNumber', 'useDate', 'vendorName', 'businessNumber', 'totalAmount', 'vat', 'serviceCharge'] as const
+
+export function ocrFieldsChanged(before: ScanItem, after: ScanItem): boolean {
+  return OCR_FIELDS.some((k) => before[k] !== after[k])
+}
+
+/** 편집 저장. 판독 칸을 한 번이라도 고쳤으면 표시를 남긴다 */
+export function markEdited(before: ScanItem, after: ScanItem): ScanItem {
+  return { ...after, edited: Boolean(before.edited) || ocrFieldsChanged(before, after) }
+}
+
+/** 다시 읽기 전에 물을지. 고친 판독 칸이 있거나 그 줄의 편집 칸이 열려 있으면 묻는다 */
+export function needsRescanConfirm(item: Pick<ScanItem, 'edited'>, editorOpen: boolean): boolean {
+  return Boolean(item.edited) || editorOpen
+}
+
+/** 다시 읽을 원래 파일. 초안에서 되살린 줄은 파일이 이 창에 없어 null */
+export function rescanSource<T extends FileLike>(files: readonly T[], clientId: string): T | null {
+  return files.find((f) => fileKey(f) === clientId) ?? null
+}
+
+/**
+ * 다시 읽은 결과를 그 줄에 끼운다. 판독 칸은 새 값, 사람이 넣은 칸과 줄 키, 파일명은 그대로.
+ * 중복은 다른 줄과 다시 보고, 중복이 아니면 사용자가 고른 선택을 지킨다
+ */
+export function applyRescan(prev: readonly ScanItem[], clientId: string, scanned: ScanItem): ScanItem[] {
+  const old = prev.find((r) => r.clientId === clientId)
+  if (!old) return [...prev]
+  const merged: ScanItem = {
+    ...scanned,
+    clientId,
+    filename: old.filename,
+    expenseDetail: old.expenseDetail,
+    attendees: old.attendees,
+    nationalProject: old.nationalProject,
+    edited: false,
+    error: undefined,
+  }
+  return replaceRetried(prev, [merged]).map((r) =>
+    r.clientId === clientId && !r.duplicateOf ? { ...r, selected: old.error ? true : old.selected } : r)
 }

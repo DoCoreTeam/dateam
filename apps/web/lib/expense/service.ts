@@ -171,16 +171,22 @@ async function savedDuplicateOf(db: ExpenseDb, imageHash: string, key: string): 
   return (data ?? []).length > 0 ? SAVED_DUPLICATE : null
 }
 
-/** 영수증 한 장을 읽는다. 원본은 드라이브, 결과는 사용자별 캐시 */
+/**
+ * 영수증 한 장을 읽는다. 원본은 드라이브, 결과는 사용자별 캐시.
+ * fresh 면 저장된 판독을 건너뛰고 다시 읽어 본인 캐시를 덮는다 (웹과 CLI 가 같은 창구 ?fresh=1 로 부른다)
+ */
 export async function scanForUser(
   db: ExpenseDb,
   userId: string,
   file: { fileName: string; mimeType: string; bytes: Buffer },
+  opts: { fresh?: boolean } = {},
 ): Promise<ReceiptScanResult> {
   const userName = await currentUserName(db, userId)
   let r
   try {
-    r = await scanReceipt({ db, userId, userName, fileName: file.fileName, mimeType: file.mimeType, bytes: file.bytes })
+    r = await scanReceipt({
+      db, userId, userName, fileName: file.fileName, mimeType: file.mimeType, bytes: file.bytes, fresh: opts.fresh === true,
+    })
   } catch (e) {
     // ocr.ts 가 사람에게 보이려고 던진 것(ExpenseUserError)만 그 말 그대로 400 으로 돌려준다
     // 그 밖의 오류(DB 드라이브 내부 사정)는 expenseErrorResponse 가 로그만 남기고 일반 문장 500 으로 바꾼다

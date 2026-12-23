@@ -132,8 +132,32 @@ describe('폴백 승급 — 시간 초과는 같은 모델을 또 부르지 않�
     assert.ok(i > 0, '한도 전용 분기가 있어야 한다')
     const branch = src.slice(i, src.indexOf("if (out.reason === 'timeout')"))
     assert.match(branch, /break/, '한도면 그 모델을 포기하고 넘어가야 한다')
-    assert.ok(!branch.includes('await sleep'),
+    /*
+      예외 하나 (P0191 I04d): 공급자가 «분당» 한도라고 밝힌 429 는 한 판에 한 번만 기다린다 (DARA 와 같다).
+      일일 한도와 이유를 못 밝힌 429 는 그대로 기다리지 않는다, 그래서 기다리는 자리는 분당 판정 아래 한 곳뿐이다
+      그 대기도 호출 옵션(waitOnMinuteQuota)을 켠 자리에서만 돈다, 60초 상한 창구가 기다리다 죽지 않게
+    */
+    const perMinuteAt = branch.indexOf('if (out.perMinute && waitOnMinuteQuota && !waitedPerMinute')
+    const outside = perMinuteAt >= 0 ? branch.slice(0, perMinuteAt) : branch
+    assert.ok(!outside.includes('await sleep'),
       '한도에 백오프를 걸면 3초씩 버리고 같은 벽에 다시 닿는다(실측 v0.7.680: 한 요청 90초)')
+    if (perMinuteAt >= 0) {
+      assert.equal(branch.slice(perMinuteAt).split('await sleep').length - 1, 1, '분당 한도도 한 번만 기다린다')
+    }
+    assert.ok(perMinuteAt >= 0 || !branch.includes('await sleep'), '분당 대기가 옵션 없이 돈다')
+    assert.match(branch, /deadline - \(Date\.now\(\) \+ wait\) >= PER_MINUTE_WAIT_CALL_RESERVE_MS/,
+      '기다린 뒤 한 번 부를 시간이 남을 때만 기다린다')
+    assert.match(src, /waitOnMinuteQuota = false,/, '대기는 기본이 꺼짐이어야 한다')
+  })
+
+  it('파일이 깨졌거나 차단으로 끝난 것도 관리자 로그에 남고 사유는 reason.ts 매핑을 쓴다', () => {
+    const src = read(CALL)
+    const fatalAt = src.indexOf("if (out.kind === 'fatal')")
+    const fatal = src.slice(fatalAt, src.indexOf("if (out.kind === 'model-dead')"))
+    assert.match(fatal, /out\.reason === 'bad_input' \|\| out\.reason === 'blocked'\) \{\s*await recordChainFailure\(/)
+    const rec = src.slice(src.indexOf('async function recordChainFailure'))
+    assert.match(rec, /reason: classifySystemReason\(\{ geminiReason: reason \}\)/)
+    assert.match(rec, /await recordSystemEventAsync\(/)
   })
 
   it('네트워크·서버 오류는 여전히 재시도한다 — 과교정하면 일시 장애에 약해진다', () => {

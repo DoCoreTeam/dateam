@@ -7,6 +7,7 @@ import {
   totalMegabytes, dateWithDay, money, DRAFT_MAX_AGE_MS, MAX_FILE_BYTES, type ScanItem,
   fileKey, conflictClientIds, draftKeyFor, uploadPlan, fitWithin, jpgName, UPLOAD_BODY_LIMIT_BYTES, DRAFT_KEY,
   fitWidth, pdfPageScale, stackedSize, PDF_MAX_PAGES,
+  scanEndpoint, ocrFieldsChanged, markEdited, needsRescanConfirm, rescanSource, applyRescan,
 } from './upload-logic.ts'
 import { UPLOAD_LIMIT, UPLOAD_ZONE } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
@@ -261,4 +262,67 @@ test('줄인 사진 이름은 앞부분을 지키고 .jpg', () => {
   assert.equal(jpgName('영수증 1.PNG'), '영수증 1.jpg')
   assert.equal(jpgName('a.b.webp'), 'a.b.jpg')
   assert.equal(jpgName('noext'), 'noext.jpg')
+})
+
+test('다시 읽기는 같은 창구에 ?fresh=1 을 붙여 저장된 판독을 건너뛴다', () => {
+  assert.equal(scanEndpoint(), '/api/expense/scan')
+  assert.equal(scanEndpoint(false), '/api/expense/scan')
+  assert.equal(scanEndpoint(true), '/api/expense/scan?fresh=1')
+})
+
+test('판독 칸을 고치면 표시가 남고, 지출내역만 넣으면 남지 않는다', () => {
+  const a = item('a.png')
+  assert.equal(ocrFieldsChanged(a, { ...a, expenseDetail: '회식' }), false)
+  assert.equal(markEdited(a, { ...a, expenseDetail: '회식' }).edited, false)
+  assert.equal(ocrFieldsChanged(a, { ...a, totalAmount: 22000 }), true)
+  const edited = markEdited(a, { ...a, vendorName: '다른 식당' })
+  assert.equal(edited.edited, true)
+  // 한 번 고친 표시는 그 뒤 바꾸지 않은 저장에도 남는다
+  assert.equal(markEdited(edited, { ...edited }).edited, true)
+})
+
+test('고친 값이 있거나 편집 칸이 열려 있을 때만 덮기 전에 묻는다', () => {
+  assert.equal(needsRescanConfirm({}, false), false)
+  assert.equal(needsRescanConfirm({ edited: true }, false), true)
+  assert.equal(needsRescanConfirm({ edited: false }, true), true)
+})
+
+test('다시 읽을 원래 파일은 줄 키로 찾고, 초안에서 되살린 줄은 없다', () => {
+  const f = { name: 'a.png', size: 10, type: 'image/png', lastModified: 5 }
+  const g = { name: 'a.png', size: 11, type: 'image/png', lastModified: 5 }
+  assert.equal(rescanSource([f, g], fileKey(g)), g)
+  assert.equal(rescanSource([f], 'a.png'), null)
+  assert.equal(rescanSource([], fileKey(f)), null)
+})
+
+test('다시 읽은 값은 판독 칸만 바꾸고 사람이 넣은 칸과 줄 키는 그대로 둔다', () => {
+  const old: ScanItem = { ...itemFromScan('a.png', scan(), 'k1'), vendorName: '고친 이름', edited: true, expenseDetail: '회식', attendees: '김', nationalProject: '과제A' }
+  const other = itemFromScan('b.png', scan({ imageHash: 'h2', useDate: '2026.11.04.12:00:00' }), 'k2')
+  const fresh = itemFromScan('a.png', scan({ vendorName: '새 식당', totalAmount: 33000, vat: 3000 }), 'k1')
+  const next = applyRescan([old, other], 'k1', fresh)
+  assert.equal(next.length, 2)
+  assert.equal(next[0].clientId, 'k1')
+  assert.equal(next[0].vendorName, '새 식당')
+  assert.equal(next[0].totalAmount, 33000)
+  assert.equal(next[0].expenseDetail, '회식')
+  assert.equal(next[0].attendees, '김')
+  assert.equal(next[0].nationalProject, '과제A')
+  assert.equal(next[0].edited, false)
+  assert.equal(next[0].duplicateOf, null)
+  assert.equal(next[1], other)
+})
+
+test('다시 읽은 줄은 다른 줄과 중복을 다시 보고, 중복이 아니면 사용자 선택을 지킨다', () => {
+  const a = itemFromScan('a.png', scan({ imageHash: 'h1' }), 'k1')
+  const b = { ...itemFromScan('b.png', scan({ imageHash: 'h2', useDate: '2026.11.05.12:00:00' }), 'k2'), selected: false }
+  // b 를 다시 읽었더니 a 와 같은 이미지
+  const dup = applyRescan([a, b], 'k2', itemFromScan('b.png', scan({ imageHash: 'h1' }), 'k2'))
+  assert.equal(dup[1].duplicateOf, 'a.png')
+  assert.equal(dup[1].selected, false)
+  // 중복이 아니면 사용자가 풀어 둔 선택을 그대로 둔다
+  const kept = applyRescan([a, b], 'k2', itemFromScan('b.png', scan({ imageHash: 'h3', useDate: '2026.11.06.12:00:00' }), 'k2'))
+  assert.equal(kept[1].duplicateOf, null)
+  assert.equal(kept[1].selected, false)
+  // 없는 줄 키면 그대로
+  assert.deepEqual(applyRescan([a], 'zz', a), [a])
 })

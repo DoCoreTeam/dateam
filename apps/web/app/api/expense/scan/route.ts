@@ -1,4 +1,4 @@
-// POST /api/expense/scan — 영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64)
+// POST /api/expense/scan — 영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64, fresh=1 이면 저장된 판독을 건너뛰고 다시 읽는다)
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { canOpen, canWrite } from '@/lib/access/guard'
@@ -79,7 +79,10 @@ export async function POST(req: NextRequest) {
   if (!(await canWrite(EXPENSE_HREF))) return NextResponse.json({ error: WRITE_DENIED }, { status: 403 })
   try {
     const upload = await readUpload(req)
-    return NextResponse.json(await scanForUser(db, user.id, upload))
+    // 다시 읽기도 위의 canWrite 를 지난 뒤에만 오고, 덮는 캐시는 확인된 user.id 의 행뿐이다
+    const freshRaw = req.nextUrl.searchParams.get('fresh')
+    const fresh = freshRaw === '1' || freshRaw === 'true'
+    return NextResponse.json(await scanForUser(db, user.id, upload, { fresh }))
   } catch (e) {
     return expenseErrorResponse(e)
   }

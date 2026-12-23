@@ -27,7 +27,11 @@ import { DEFAULT_GEMINI_MODEL } from '@/lib/ai/gemini-model'
 import { messageFor, resolveProviderKey } from '@/lib/ai/provider-key-source'
 import { BudgetDeniedError } from '@/lib/ai/budget'
 import { saveReceiptImage } from './storage.ts'
-import { fromCachedJson, parseReceiptJson, toCacheJson, RECEIPT_PARSE_ERROR, type ParsedReceipt, type ReceiptOcr } from './ocr-parse.ts'
+import { EXPENSE_OCR_MSG } from '@/lib/terms/expense'
+import {
+  fromCachedJson, isEmptyReceipt, ocrFailureMessage, parseReceiptJson, toCacheJson,
+  RECEIPT_PARSE_ERROR, type ParsedReceipt, type ReceiptOcr,
+} from './ocr-parse.ts'
 
 export type { ReceiptOcr } from './ocr-parse.ts'
 
@@ -117,6 +121,11 @@ export interface ScanReceiptInput {
   fileName: string
   mimeType: string
   bytes: Buffer
+  /**
+   * 다시 읽기. 저장된 판독(캐시)을 건너뛰고 AI 를 다시 부른 뒤 그 결과로 본인 캐시 행을 덮는다.
+   * 덮는 행은 user_id = userId 인 것뿐이다, 권한(canWrite)은 창구가 먼저 본다
+   */
+  fresh?: boolean
 }
 
 export type ScanReceiptResult = ReceiptOcr & { cached: boolean; driveFileId: string | null }
@@ -172,21 +181,8 @@ async function configuredModel(): Promise<string> {
 function friendlyAiError(e: unknown): ExpenseUserError {
   if (e instanceof BudgetDeniedError) return new ExpenseUserError(e.userMessage)
   if (e instanceof GeminiCallError) {
-    switch (e.reason) {
-      case 'auth':
-        return new ExpenseUserError('AI 키가 거부됐습니다. 관리자 설정의 AI 키를 확인해 주세요.')
-      case 'quota':
-        return new ExpenseUserError('AI 요청 한도를 넘었습니다. 1~2분 뒤 다시 시도하고, 계속되면 관리자 설정의 AI 키와 결제 등급을 확인해 주세요.')
-      case 'no_model':
-        return new ExpenseUserError('설정된 AI 모델을 쓸 수 없습니다. 관리자 설정의 AI 모델을 확인해 주세요.')
-      case 'timeout':
-        return new ExpenseUserError('영수증을 읽는 데 시간이 너무 걸렸습니다. 잠시 뒤 다시 시도해 주세요.')
-      case 'bad_json':
-      case 'truncated':
-        return new ExpenseUserError('AI 가 영수증 내용을 형식에 맞게 돌려주지 않았습니다. 다시 시도하거나 관리자 설정의 AI 모델을 확인해 주세요.')
-      default:
-        return new ExpenseUserError('AI 가 영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
-    }
+    // 이미지 자체 오류(bad_input)와 차단(blocked)은 공통 호출기가 모델을 돌리지 않고 바로 끝낸 것이다
+    return new ExpenseUserError(ocrFailureMessage(e.reason, e.blockReason))
   }
   console.error('[expense/ocr] 예상 못 한 실패:', e)
   return new ExpenseUserError('영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
@@ -214,22 +210,47 @@ async function runOcr(input: ScanReceiptInput): Promise<ParsedReceipt> {
       maxOutputTokens: OCR_MAX_OUTPUT_TOKENS,
       timeoutMs: OCR_TIMEOUT_MS,
       overallTimeoutMs: OCR_OVERALL_TIMEOUT_MS,
+      // 분당 한도는 기다리면 풀린다 (DARA 와 같다). 이 창구는 시간 상한이 넉넉해 켠다
+      waitOnMinuteQuota: true,
     })
     raw = res.value
   } catch (e) {
     throw friendlyAiError(e)
   }
+  let parsed: ParsedReceipt
   try {
-    return parseReceiptJson(raw)
+    parsed = parseReceiptJson(raw)
   } catch (e) {
     // ocr-parse 가 던지는 것은 RECEIPT_PARSE_ERROR 한 가지, 사람에게 보일 말이다
     throw new ExpenseUserError(e instanceof Error && e.message ? e.message : RECEIPT_PARSE_ERROR)
   }
+  // 빈 판독은 실패다, 던지므로 캐시에 들어가지 않는다 (들어가면 다시 올려도 영영 빈 칸)
+  if (isEmptyReceipt(parsed)) throw new ExpenseUserError(EXPENSE_OCR_MSG.empty)
+  return parsed
 }
 
 /** 캐시 쓰기 전용 서비스롤 클라이언트. 사람 확인은 창구가 이미 했다 (머리 주석 ①) */
 function cacheWriter(): SupabaseClient {
   return createAdminClient() as unknown as SupabaseClient
+}
+
+/**
+ * 판독 결과를 본인 캐시 행에 쓴다. user_id 는 창구가 확인한 userId 하나뿐이다 (머리 주석 ①).
+ * overwrite 가 아니면 같은 원본이 동시에 들어와도 먼저 쓴 ocr_json 을 지킨다 (명세 1.4 UPSERT 규칙).
+ * overwrite(다시 읽기, 빈 캐시 고치기)면 ocr_json 을 덮되 drive_file_id 는 싣지 않아 그대로 둔다
+ */
+async function writeCache(input: ScanReceiptInput, imageHash: string, value: ParsedReceipt, overwrite: boolean): Promise<void> {
+  const { error } = await cacheWriter().from(CACHE_TABLE).upsert(
+    {
+      user_id: input.userId,
+      image_hash: imageHash,
+      original_filename: input.fileName,
+      mime_type: input.mimeType,
+      ocr_json: toCacheJson(value),
+    },
+    { onConflict: 'user_id,image_hash', ignoreDuplicates: !overwrite },
+  )
+  if (error) console.error('[expense/ocr] 캐시 저장 실패:', error.message)
 }
 
 /** 원본을 드라이브에 올리고 캐시 행의 빈 파일 id 를 채운다. 실패해도 OCR 결과는 돌려준다 */
@@ -251,34 +272,34 @@ async function ensureDriveCopy(input: ScanReceiptInput, imageHash: string): Prom
   return saved.fileId
 }
 
+/** 저장된 판독을 되살린다. 못 읽거나 빈 판독이면 null, 그때는 다시 읽는다 */
+function safeCached(raw: unknown): ParsedReceipt | null {
+  try {
+    const value = fromCachedJson(raw)
+    return isEmptyReceipt(value) ? null : value
+  } catch {
+    return null
+  }
+}
+
 /** 영수증 한 장을 읽는다 (명세 4절) */
 export async function scanReceipt(input: ScanReceiptInput): Promise<ScanReceiptResult> {
   assertReceiptFile(input)
   const imageHash = imageHashOf(input.bytes)
 
+  // 다시 읽기여도 캐시를 읽는다, 드라이브 원본 id 를 다시 쓰려고 (같은 파일을 또 올리지 않는다)
   const hit = await readCache(input.db, input.userId, imageHash)
-  if (hit) {
-    const value = fromCachedJson(hit.ocr_json)
+  const cachedValue = hit ? safeCached(hit.ocr_json) : null
+  if (hit && cachedValue && !input.fresh) {
     // 옮겨 온 옛 캐시는 원본이 드라이브에 없다, 같은 파일을 다시 올렸으면 이번에 채운다
     const driveFileId = hit.drive_file_id ?? (await ensureDriveCopy(input, imageHash))
-    return { ...value, imageHash, cached: true, driveFileId }
+    return { ...cachedValue, imageHash, cached: true, driveFileId }
   }
 
   const value = await runOcr(input)
+  // 다시 읽기거나 저장된 판독이 비었으면(예전에 빈 결과가 들어간 행) 덮는다, 아니면 먼저 쓴 값을 지킨다
+  await writeCache(input, imageHash, value, Boolean(hit))
 
-  // 같은 원본이 동시에 들어와도 먼저 쓴 ocr_json 을 지킨다 (명세 1.4 UPSERT 규칙)
-  const { error } = await cacheWriter().from(CACHE_TABLE).upsert(
-    {
-      user_id: input.userId,
-      image_hash: imageHash,
-      original_filename: input.fileName,
-      mime_type: input.mimeType,
-      ocr_json: toCacheJson(value),
-    },
-    { onConflict: 'user_id,image_hash', ignoreDuplicates: true },
-  )
-  if (error) console.error('[expense/ocr] 캐시 저장 실패:', error.message)
-
-  const driveFileId = await ensureDriveCopy(input, imageHash)
+  const driveFileId = hit?.drive_file_id ?? (await ensureDriveCopy(input, imageHash))
   return { ...value, imageHash, cached: false, driveFileId }
 }

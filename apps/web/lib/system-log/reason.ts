@@ -26,6 +26,8 @@ const FROM_GEMINI: Record<GeminiFailureReason, SystemReason> = {
   truncated: 'bad_json',
   network: 'network',
   server: 'server',
+  bad_input: 'unknown',
+  blocked: 'unknown',
 }
 
 /**

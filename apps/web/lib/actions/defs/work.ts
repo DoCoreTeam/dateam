@@ -13,7 +13,7 @@ export const WORK_DEFS: ActionDef[] = [
   { op: "GET /api/daily/memos", name: "work.daily.memos", scope: "read", cli: "work daily memos" },
   { op: "GET /api/daily/memos/clusters", name: "work.daily.memos-clusters", scope: "read", cli: "work daily memos-clusters" },
   { op: "GET /api/daily/week", name: "work.daily.week", scope: "read", cli: "work daily week" },
-  { op: "POST /api/expense/scan", name: "work.expense.scan", scope: "write", cli: "work expense scan" },
+  { op: "POST /api/expense/scan", name: "work.expense.scan", scope: "write", cli: "work expense scan", summary: "영수증 한 장을 AI 로 읽어 칸을 채운다 (multipart file 또는 JSON dataBase64), fresh=1 이면 저장된 판독을 건너뛰고 다시 읽는다" },
   { op: "GET /api/expense/images/{hash}", name: "work.expense.image", scope: "read", cli: "work expense image" },
   { op: "GET /api/expense/settlements", name: "work.expense.settlement-list", scope: "read", cli: "work expense settlement-list" },
   { op: "POST /api/expense/settlements", name: "work.expense.settlement-create", scope: "write", cli: "work expense settlement-create" },

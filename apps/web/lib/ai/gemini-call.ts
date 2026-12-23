@@ -43,6 +43,8 @@ export const GEMINI_MAX_OUTPUT_TOKENS = 32_768
 
 export type GeminiFailureReason =
   | 'timeout'
+  | 'bad_input'
+  | 'blocked'
   | 'auth'
   | 'quota'
   | 'no_model'
@@ -57,13 +59,16 @@ export class GeminiCallError extends Error {
   readonly userMessage: string
   /** 어떤 모델로 무엇을 시도했는지(로그·디버깅용). */
   readonly attempts: string[]
+  /** 차단(blocked)이면 공급자가 준 사유 코드(SAFETY, PROHIBITED_CONTENT 등). 부르는 쪽이 자기 말로 옮긴다 */
+  readonly blockReason: string | null
 
-  constructor(reason: GeminiFailureReason, userMessage: string, attempts: string[]) {
+  constructor(reason: GeminiFailureReason, userMessage: string, attempts: string[], blockReason: string | null = null) {
     super(`${reason}: ${userMessage}`)
     this.name = 'GeminiCallError'
     this.reason = reason
     this.userMessage = userMessage
     this.attempts = attempts
+    this.blockReason = blockReason
   }
 }
 
@@ -181,6 +186,16 @@ export interface CallGeminiJsonOptions {
    * 말할 수 있게 하기 위한 것 — 사용자가 멈춘 줄 알고 새로고침하는 것을 막는다.
    */
   onAttempt?: (info: { model: string; attempt: number; reason: GeminiFailureReason | null }) => void
+
+  /**
+   * 공급자가 «분당» 한도라고 밝힌 429 에서 한 번 기다렸다 같은 모델로 다시 부른다.
+   *
+   * 기본은 끔, 예전처럼 곧바로 다음 모델로 간다. 60초 상한 창구(관리자 처방 등)가
+   * 기다리다 함수 시간 초과로 죽으면 사용자는 아무 말도 못 듣기 때문이다.
+   * 켜도 기다린 뒤 데드라인이 한 번 부를 만큼(PER_MINUTE_WAIT_CALL_RESERVE_MS) 남을 때만 기다린다.
+   * 지금은 영수증 판독(lib/expense/ocr.ts)만 켠다.
+   */
+  waitOnMinuteQuota?: boolean
 }
 
 /** `callGeminiText` 전용 옵션. JSON 형식을 요구할지 호출부가 정한다. */
@@ -190,11 +205,93 @@ export interface CallGeminiTextOptions extends CallGeminiJsonOptions {
 }
 
 interface RawCallOutcome {
-  kind: 'ok' | 'retryable' | 'model-dead' | 'fatal'
+  /** needs-thinking: 생각을 끌 수 없는 모델이라 생각을 켜고 다시 불러야 한다 */
+  kind: 'ok' | 'retryable' | 'model-dead' | 'fatal' | 'needs-thinking'
   text?: string
   usage?: GeminiUsage
   reason?: GeminiFailureReason
   detail: string
+  /** 429 가 분당 한도라고 밝혔는가 (일일 한도면 기다려도 안 풀린다) */
+  perMinute?: boolean
+  /** 429 본문의 RetryInfo.retryDelay (ms) */
+  retryAfterMs?: number | null
+  /** blocked 일 때 공급자의 사유 코드 */
+  blockReason?: string
+}
+
+/*
+  400 본문으로 가르는 두 경우 (DARA ocr_service.py 와 같은 판정).
+
+  ① 생각 전용 모델: 생각 예산 0 을 거절한다("only works in thinking mode").
+     모델이 죽은 것이 아니라 설정이 안 맞는 것이라, 버리지 않고 생각을 켜고 다시 부른다.
+  ② 입력 자체가 깨졌다(이미지 PDF 를 못 연다): 모델을 바꿔도 같은 파일이 같이 거절된다.
+     다음 모델로 넘기면 같은 실패를 모델 수만큼 되풀이하고, 끝에 엉뚱하게 「서버 응답 없음」이라 말한다.
+*/
+const THINKING_REQUIRED_RE = /only works in thinking mode|thinking (?:can ?not|cannot) be disabled|budget 0 is invalid/i
+// unsupported mime type 은 여기 없다: 모델마다 받는 형식이 달라 예전처럼 그 모델만 버리고 다음 모델로 간다
+const BAD_INPUT_RE = /unable to process input (?:image|file)|provided image is not valid|image is not valid|invalid (?:image|pdf)|document has no pages|unable to process (?:the )?(?:pdf|document|file|image)|could not (?:decode|process) (?:the )?(?:image|file)/i
+
+/*
+  응답이 비어 있는 이유가 «차단»인 끝맺음은 둘로 가른다.
+  ① 즉시 끝냄: 입력 자체 차단(promptFeedback.blockReason)과 아래 셋. 내용이 금지 대상이라 어느 모델도 같이 막는다
+  ② 다음 모델로: SAFETY RECITATION IMAGE_SAFETY 등. 모델마다 판정이 달라 다음 모델이나 보조 공급자가 답하기도 한다,
+     사슬 끝까지 다 막혔을 때만 blocked 로 끝낸다
+  응답 글이 있으면 끝맺음보다 글을 먼저 본다 (예전 동작)
+*/
+const HARD_BLOCK_FINISH: ReadonlySet<string> = new Set(['PROHIBITED_CONTENT', 'SPII', 'BLOCKLIST'])
+const SOFT_BLOCK_FINISH: ReadonlySet<string> = new Set(['SAFETY', 'RECITATION', 'IMAGE_SAFETY'])
+
+/** 생각을 켜고 다시 부를 때 출력 상한에 더하는 몫. 생각 토큰도 상한을 깎아 먹는다 */
+export const THINKING_RETRY_EXTRA_TOKENS = 8_192
+/** 분당 한도 429 에서 RetryInfo 가 없을 때 기다리는 시간 */
+export const PER_MINUTE_WAIT_DEFAULT_MS = 15_000
+/** 분당 한도 429 에서 기다리는 최대 시간. 이보다 길게 말하면 한 번 기다리기로는 안 풀린다고 본다 */
+export const PER_MINUTE_WAIT_MAX_MS = 30_000
+/** 분당 한도로 기다린 뒤 데드라인까지 이만큼은 남아야 기다린다. 영수증 한 장 판독이 보통 이 안에 끝난다 */
+export const PER_MINUTE_WAIT_CALL_RESERVE_MS = 30_000
+
+interface ApiErrorBody {
+  error?: {
+    message?: string
+    details?: { '@type'?: string; retryDelay?: string; violations?: { quotaId?: string }[] }[]
+  }
+}
+
+async function readErrorBody(res: Response): Promise<ApiErrorBody> {
+  const j = (await res.json().catch(() => null)) as ApiErrorBody | null
+  return j ?? {}
+}
+
+/** "37s" "0.5s" → ms. 못 읽으면 null */
+function parseRetryDelay(s: string | undefined): number | null {
+  const m = /^(\d+(?:\.\d+)?)s$/.exec((s ?? '').trim())
+  return m ? Math.round(Number(m[1]) * 1000) : null
+}
+
+/** 429 본문에서 분당 한도인지와 기다릴 시간을 읽는다 */
+function readQuotaInfo(body: ApiErrorBody): { perMinute: boolean; retryAfterMs: number | null } {
+  const details = body.error?.details ?? []
+  const ids = details.flatMap((d) => (d.violations ?? []).map((v) => v.quotaId ?? ''))
+  const perMinute = ids.some((id) => /PerMinute/i.test(id)) && !ids.some((id) => /PerDay/i.test(id))
+  const retry = details.find((d) => typeof d.retryDelay === 'string')
+  return { perMinute, retryAfterMs: parseRetryDelay(retry?.retryDelay) }
+}
+
+type ResponsePart = { text?: string; thought?: boolean }
+
+/** 응답 조각을 전부 잇는다. 생각 조각(thought)은 답이 아니라 뺀다 */
+function joinParts(parts: ResponsePart[] | undefined): string {
+  return (parts ?? []).filter((p) => !p.thought).map((p) => p.text ?? '').join('')
+}
+
+/** 응답 글이 비었을 때의 판정. 차단이면 즉시 끝낼지 다음 모델로 갈지 가르고, 아니면 예전처럼 재시도 */
+function judgeEmptyReply(model: string, promptBlock: string | undefined, finishReason: string | null | undefined): RawCallOutcome {
+  const hard = promptBlock || (finishReason && HARD_BLOCK_FINISH.has(finishReason) ? finishReason : null)
+  if (hard) return { kind: 'fatal', reason: 'blocked', blockReason: hard, detail: `${model}: 차단(${hard})` }
+  if (finishReason && SOFT_BLOCK_FINISH.has(finishReason)) {
+    return { kind: 'retryable', reason: 'blocked', blockReason: finishReason, detail: `${model}: 차단(${finishReason}), 다음 모델로` }
+  }
+  return { kind: 'retryable', reason: 'server', detail: `${model}: 응답이 비어 있음` }
 }
 
 /**
@@ -283,13 +380,14 @@ interface CallOnceExtras {
 async function readSseStream(
   res: Response,
   onDelta: (delta: string) => void
-): Promise<{ text: string; usage: GeminiUsage; finishReason: string | null }> {
+): Promise<{ text: string; usage: GeminiUsage; finishReason: string | null; promptBlock: string | undefined }> {
   const reader = res.body!.getReader()
   const decoder = new TextDecoder()
   let buf = ''
   let full = ''
   let usage: GeminiUsage = { prompt: 0, output: 0, total: 0 }
   let finishReason: string | null = null
+  let promptBlock: string | undefined
 
   for (;;) {
     const { done, value } = await reader.read()
@@ -303,11 +401,13 @@ async function readSseStream(
       const payload = t.slice(5).trim()
       if (!payload || payload === '[DONE]') continue
       let j: {
-        candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]
+        candidates?: { content?: { parts?: ResponsePart[] }; finishReason?: string }[]
         usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+        promptFeedback?: { blockReason?: string }
       }
       try { j = JSON.parse(payload) } catch { continue }   // 부분 라인 — 다음 청크에서 완성된다
-      const delta = j?.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+      if (j?.promptFeedback?.blockReason) promptBlock = j.promptFeedback.blockReason
+      const delta = joinParts(j?.candidates?.[0]?.content?.parts)
       if (delta) { full += delta; onDelta(delta) }
       if (j?.candidates?.[0]?.finishReason) finishReason = j.candidates[0].finishReason!
       if (j?.usageMetadata) {
@@ -319,7 +419,7 @@ async function readSseStream(
       }
     }
   }
-  return { text: full, usage, finishReason }
+  return { text: full, usage, finishReason, promptBlock }
 }
 
 /** 한 모델에 한 번 호출한다. 성공/재시도가능/모델폐기/치명 중 하나로 분류해 돌려준다. */
@@ -376,12 +476,27 @@ async function callOnce(
   if (res.status === 401 || res.status === 403) {
     return { kind: 'fatal', reason: 'auth', detail: `${model}: 인증 실패(HTTP ${res.status})` }
   }
+  // 400 은 본문을 보고 가른다 (THINKING_REQUIRED_RE BAD_INPUT_RE 위 주석)
+  if (res.status === 400) {
+    const message = (await readErrorBody(res)).error?.message ?? ''
+    if (THINKING_REQUIRED_RE.test(message)) {
+      return { kind: 'needs-thinking', detail: `${model}: 생각 전용 모델(HTTP 400)` }
+    }
+    if (hasBinaryPart(extras.parts) && BAD_INPUT_RE.test(message)) {
+      return { kind: 'fatal', reason: 'bad_input', detail: `${model}: 입력 파일을 못 읽음(HTTP 400)` }
+    }
+    return { kind: 'model-dead', detail: `${model}: 사용 불가(HTTP 400)` }
+  }
   // 모델이 없거나 이 용도로 못 쓴다 → 이 모델은 버리고 다음 모델로.
-  if (res.status === 404 || res.status === 400) {
+  if (res.status === 404) {
     return { kind: 'model-dead', detail: `${model}: 사용 불가(HTTP ${res.status})` }
   }
   if (res.status === 429) {
-    return { kind: 'retryable', reason: 'quota', detail: `${model}: 호출 한도 초과(HTTP 429)` }
+    const quota = readQuotaInfo(await readErrorBody(res))
+    return {
+      kind: 'retryable', reason: 'quota', ...quota,
+      detail: `${model}: 호출 한도 초과(HTTP 429${quota.perMinute ? ', 분당' : ''})`,
+    }
   }
   if (!res.ok) {
     return { kind: 'retryable', reason: 'server', detail: `${model}: 서버 오류(HTTP ${res.status})` }
@@ -390,7 +505,7 @@ async function callOnce(
   // ── 스트리밍 경로 — 토큰이 오는 대로 흘려보내고, 끝나면 같은 규칙으로 판정한다.
   if (streaming) {
     if (!res.body) return { kind: 'retryable', reason: 'server', detail: `${model}: 스트림 본문 없음` }
-    let acc: { text: string; usage: GeminiUsage; finishReason: string | null }
+    let acc: { text: string; usage: GeminiUsage; finishReason: string | null; promptBlock: string | undefined }
     try {
       acc = await readSseStream(res, extras.onDelta!)
     } catch (e) {
@@ -401,7 +516,7 @@ async function callOnce(
         detail: aborted ? `${model}: 스트림 ${timeoutMs}ms 초과` : `${model}: 스트림 중단(${(e as Error).message})`,
       }
     }
-    if (!acc.text) return { kind: 'retryable', reason: 'server', detail: `${model}: 응답이 비어 있음` }
+    if (!acc.text) return judgeEmptyReply(model, acc.promptBlock, acc.finishReason)
     if (acc.finishReason === 'MAX_TOKENS') {
       return { kind: 'fatal', reason: 'truncated', detail: `${model}: 출력 상한(${maxOutputTokens} 토큰)에서 잘림` }
     }
@@ -409,14 +524,15 @@ async function callOnce(
   }
 
   const json = (await res.json().catch(() => null)) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]
+    candidates?: { content?: { parts?: ResponsePart[] }; finishReason?: string }[]
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+    promptFeedback?: { blockReason?: string }
   } | null
 
-  const text = json?.candidates?.[0]?.content?.parts?.[0]?.text
-  if (!text) {
-    return { kind: 'retryable', reason: 'server', detail: `${model}: 응답이 비어 있음` }
-  }
+  // 조각이 여럿으로 오는 모델이 있다, 첫 조각만 읽으면 JSON 이 중간에서 끊긴다
+  const text = joinParts(json?.candidates?.[0]?.content?.parts)
+  // 글이 있으면 끝맺음보다 글을 먼저 본다. 비었을 때만 차단인지 가른다
+  if (!text) return judgeEmptyReply(model, json?.promptFeedback?.blockReason, json?.candidates?.[0]?.finishReason)
 
   // 출력 상한에서 잘리면 JSON이 중간에서 끊긴다. 조용히 "파싱 실패"로 뭉뚱그리지 않고
   // 잘렸다는 사실을 그대로 올린다 — 원인이 모델이 아니라 길이이기 때문이다.
@@ -460,7 +576,21 @@ function hintFor(reason: GeminiFailureReason): string {
   if (reason === 'auth') {
     return 'AI 인증 실패 · 키가 거부됨 — 관리자 설정에서 공급자 키를 다시 등록해 주세요.'
   }
+  if (reason === 'bad_input') {
+    return '파일을 읽을 수 없습니다. AI 가 이 파일을 열지 못했습니다. 파일이 깨지지 않았는지 보고 다시 올려 주세요.'
+  }
+  if (reason === 'blocked') {
+    // 다른 모델과 보조 공급자까지 다 막혔거나 금지 내용이라 바로 끝난 것이다, 모델을 바꾸라고 하지 않는다
+    return 'AI 가 응답을 막았습니다. 공급자의 안전 기준에 걸렸습니다. 내용을 바꿔 다시 시도해 주세요.'
+  }
   return 'AI 연결 실패 · 서버 응답 없음 — 잠시 후 다시 시도해 주세요.'
+}
+
+/** 사슬을 즉시 끝내는 실패(fatal)의 말. 재시도도 모델 교체도 소용없는 것들이다 */
+function fatalMessage(reason: GeminiFailureReason | undefined): string {
+  if (reason === 'truncated') return '내용이 길어 AI 응답이 중간에서 끊겼습니다. 나눠서 다시 시도해 주세요.'
+  if (reason === 'bad_input' || reason === 'blocked') return hintFor(reason)
+  return 'Gemini API 키가 거부됐습니다. 관리자 설정에서 키를 다시 등록해 주세요.'
 }
 
 /** 사슬 실행 결과 — accept 가 만든 값과 원문 텍스트를 함께 준다. */
@@ -574,6 +704,7 @@ async function runGeminiChainInner(
     parts,
     onDelta,
     onAttempt,
+    waitOnMinuteQuota = false,
   } = opts
 
   if (!apiKey) {
@@ -595,6 +726,8 @@ async function runGeminiChainInner(
   const attempts: string[] = []
   const deadline = Date.now() + overallTimeoutMs
   let lastReason: GeminiFailureReason = 'server'
+  /** 마지막으로 막힌 모델의 차단 사유. 사슬 끝까지 막혔을 때 부르는 쪽에 그대로 준다 */
+  let lastBlockReason: string | null = null
 
   // 폴백 공급자(Groq)는 **텍스트 JSON 전용**이다. 그림을 못 보고, 산문 요청도 다루지 않는다.
   // 갈 수 없다는 사실을 조용히 넘기지 않고 attempts 에 남긴다 — 안 간 이유가 보여야 한다.
@@ -643,7 +776,11 @@ async function runGeminiChainInner(
   }
 
   let overall = 0
+  /** 분당 한도로 한 번 기다렸는가. 사슬 한 판에 한 번만 기다린다 (두 번째는 분당이 아니라고 본다) */
+  let waitedPerMinute = false
   for (const model of skipGemini ? [] : chain) {
+    /** 이 모델이 생각을 끌 수 없다고 해서 켜고 부르는 중인가 */
+    let thinkingForced = false
     for (let attempt = 0; attempt <= MAX_RETRIES_PER_MODEL; attempt++) {
       if (Date.now() >= deadline) {
         // 예산이 끝났다고 무조건 「시간 초과」라고 하지 않는다 — 그때까지 계속 한도였다면
@@ -657,11 +794,24 @@ async function runGeminiChainInner(
       overall += 1
 
       const remaining = Math.max(1_000, Math.min(timeoutMs, deadline - Date.now()))
-      const out = await callOnce(model, prompt, currentKey().apiKey, temperature, remaining, maxOutputTokens, {
-        generation: { thinkingConfig: generation.thinkingConfig },
-        parts, json: cfg.json, onDelta,
-      })
+      // 생각을 켜고 부를 때는 생각 설정을 빼서 모델 기본값을 따르고, 생각 몫만큼 상한을 늘린다
+      const out = await callOnce(
+        model, prompt, currentKey().apiKey, temperature, remaining,
+        thinkingForced ? maxOutputTokens + THINKING_RETRY_EXTRA_TOKENS : maxOutputTokens,
+        {
+          generation: thinkingForced ? {} : { thinkingConfig: generation.thinkingConfig },
+          parts, json: cfg.json, onDelta,
+        },
+      )
       attempts.push(out.detail)
+
+      if (out.kind === 'needs-thinking') {
+        // 모델이 죽은 것이 아니다, 생각을 켜면 답한다. 한 번만 바꿔 부르고 또 거절하면 버린다
+        if (thinkingForced) break
+        thinkingForced = true
+        attempt -= 1
+        continue
+      }
 
       if (out.kind === 'fatal') {
         /*
@@ -674,12 +824,15 @@ async function runGeminiChainInner(
           if (advanceKey()) { attempt -= 1; continue }
         }
         // 재시도해도, 모델을 바꿔도 결과가 같은 실패다 — 즉시 원인을 그대로 말하고 끝낸다.
+        // 파일이 깨졌거나 금지 내용이라 막힌 것도 관리자가 볼 수 있게 남긴다 (키 거부와 잘림은 예전처럼 안 남긴다)
+        if (out.reason === 'bad_input' || out.reason === 'blocked') {
+          await recordChainFailure(out.reason, fatalMessage(out.reason), { feature, configured, attempts, chain })
+        }
         throw new GeminiCallError(
           out.reason ?? 'server',
-          out.reason === 'truncated'
-            ? '내용이 길어 AI 응답이 중간에서 끊겼습니다. 나눠서 다시 시도해 주세요.'
-            : 'Gemini API 키가 거부됐습니다. 관리자 설정에서 키를 다시 등록해 주세요.',
-          attempts
+          fatalMessage(out.reason),
+          attempts,
+          out.blockReason ?? null,
         )
       }
 
@@ -690,6 +843,12 @@ async function runGeminiChainInner(
 
       if (out.kind === 'retryable') {
         lastReason = out.reason ?? 'server'
+        // 차단(SAFETY RECITATION 등)은 모델마다 판정이 다르다, 같은 모델에 또 묻지 않고 다음 모델로
+        if (out.reason === 'blocked') {
+          lastBlockReason = out.blockReason ?? null
+          console.warn(`[${feature}] 차단 — 다음 모델로: ${out.detail}`)
+          break
+        }
         // 한도(429)는 같은 모델을 1~2초 뒤에 다시 두드려도 안 풀린다 —
         //   무료 티어는 **하루** 단위다(실측 quotaId …PerProjectPerModel-FreeTier).
         //   백오프에 3초를 버리는 대신 곧바로 다음 모델로 간다. 모델마다 한도 버킷이 따로다.
@@ -704,6 +863,21 @@ async function runGeminiChainInner(
           */
           if (advanceKey()) {
             console.warn(`[${feature}] 한도 — 같은 모델을 다음 키로: ${out.detail}`)
+            attempt -= 1
+            continue
+          }
+          /*
+            분당 한도는 기다리면 풀린다 (DARA 는 2 5 10 20 초로 네 번 기다렸다).
+            일일 한도와 달리 다음 모델로 가 봐야 같은 프로젝트 분당 한도에 또 걸리기 쉽다.
+            한 판에 한 번, 데드라인 안에서만 기다린다.
+          */
+          const wait = Math.min(out.retryAfterMs ?? PER_MINUTE_WAIT_DEFAULT_MS, PER_MINUTE_WAIT_MAX_MS)
+          const roomAfterWait = deadline - (Date.now() + wait) >= PER_MINUTE_WAIT_CALL_RESERVE_MS
+          if (out.perMinute && waitOnMinuteQuota && !waitedPerMinute && roomAfterWait) {
+            waitedPerMinute = true
+            attempts.push(`${model}: 분당 한도, ${Math.round(wait / 1000)}초 기다려 다시 부름`)
+            console.warn(`[${feature}] 분당 한도 — ${wait}ms 기다려 같은 모델로: ${out.detail}`)
+            await sleep(wait)
             attempt -= 1
             continue
           }
@@ -807,18 +981,33 @@ async function runGeminiChainInner(
    * 한 모델이 막혀 다음으로 넘어간 것은 사건이 아니다(그건 정상 동작이다).
    * 기다리지 않는다: 로그가 AI 호출을 더 느리게 만들면 안 된다.
    */
-  const { recordSystemEventAsync } = await import('../system-log/record.ts')
+  await recordChainFailure(lastReason, hint, { feature, configured, attempts, chain })
+
+  throw new GeminiCallError(lastReason, hint, attempts, lastReason === 'blocked' ? lastBlockReason : null)
+}
+
+/**
+ * 사슬이 실패로 끝난 것을 관리자 로그에 남긴다. 사유는 reason.ts 의 Gemini 매핑 한 곳에서 접는다.
+ * 기다린다: 기다리지 않으면 응답과 함께 사라진다 (lib/system-log/narrate.test.ts)
+ */
+async function recordChainFailure(
+  reason: GeminiFailureReason,
+  hint: string,
+  ctx: { feature: string; configured: string | null | undefined; attempts: string[]; chain: string[] },
+): Promise<void> {
+  const [{ recordSystemEventAsync }, { classifySystemReason }] = await Promise.all([
+    import('../system-log/record.ts'),
+    import('../system-log/reason.ts'),
+  ])
   await recordSystemEventAsync({
     source: 'host_ai',
-    error: new Error(`${lastReason}: ${hint}`),
-    reason: lastReason === 'no_model' ? 'config' : lastReason === 'truncated' ? 'bad_json' : lastReason,
-    feature,
+    error: new Error(`${reason}: ${hint}`),
+    reason: classifySystemReason({ geminiReason: reason }),
+    feature: ctx.feature,
     blocksUser: true,
-    hint: configured ?? undefined,
-    context: { attempts, chain },
+    hint: ctx.configured ?? undefined,
+    context: { attempts: ctx.attempts, chain: ctx.chain },
   })
-
-  throw new GeminiCallError(lastReason, hint, attempts)
 }
 
 /**
