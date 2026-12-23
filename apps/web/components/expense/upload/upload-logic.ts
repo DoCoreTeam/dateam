@@ -37,6 +37,15 @@ const HEIC_EXT = /\.(heic|heif)$/i
 
 /** HEIC 를 JPEG 으로 바꿀 때의 품질. Chrome 은 HEIC 를 그리지 못해 썸네일과 원본 보기가 깨진다 */
 export const HEIC_JPEG_QUALITY = 0.9
+/** HEIC 를 JPEG 으로 바꾸는 제한 시간. 넘으면 그 줄만 실패로 두고 다른 줄은 이어 간다 (I04g) */
+export const HEIC_CONVERT_TIMEOUT_MS = 60_000
+
+/** ms 안에 끝나지 않으면 fallback 을 돌려준다. 늦게 온 결과는 버린다. work 의 실패는 그대로 던진다 */
+export function withTimeout<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<T>((resolve) => { timer = setTimeout(() => resolve(fallback), ms) })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
 /** 큰 PDF 를 그림으로 바꿀 때 그리는 쪽 수 상한. 넘으면 그 줄을 실패로 둔다 */
 export const PDF_MAX_PAGES = 10
 /** PDF 를 그리는 배율. DARA 가 PyMuPDF 로 쓰던 2배와 같다 */

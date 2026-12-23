@@ -8,8 +8,8 @@ import type { ReceiptScanResult, SettlementCreateInput, SettlementCreateResult, 
 import { UPLOAD_LIMIT } from '@/lib/terms/expense-upload'
 import {
   describeScanError, budgetDenialOf, nextBudgetHold, filenameFromDisposition, scanEndpoint, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
-  DOWNSCALE_QUALITIES, HEIC_JPEG_QUALITY, PDF_MAX_PAGES, SCAN_TIMEOUT_MS, UPLOAD_BODY_LIMIT_BYTES,
-  type BudgetDenial, type ScanHold,
+  DOWNSCALE_QUALITIES, HEIC_CONVERT_TIMEOUT_MS, HEIC_JPEG_QUALITY, PDF_MAX_PAGES, SCAN_TIMEOUT_MS, UPLOAD_BODY_LIMIT_BYTES,
+  withTimeout, type BudgetDenial, type ScanHold,
 } from './upload-logic'
 import { missingImagesOf } from '../receipts/api'
 
@@ -81,12 +81,17 @@ async function downscale(file: File, fit: Fit = fitWithin, failure: string = UPL
 }
 
 /** HEIC 를 JPEG 으로. Chrome 은 HEIC 를 그리지 못해 썸네일과 원본 보기가 깨진다. 바꾼 뒤에도 4MB 넘으면 줄인다 */
+async function convertHeic(file: File): Promise<Blob> {
+  // 무거운 변환기는 HEIC 를 올릴 때만 불러온다, 첫 화면 꾸러미에 넣지 않는다
+  // csp 판은 eval 과 new Function 없이 돈다. 기본 판과 예전 변환기는 운영 CSP 에 막혀 끝나지 않았다 (I04g)
+  const { heicTo } = await import('heic-to/csp')
+  return heicTo({ blob: file, type: 'image/jpeg', quality: HEIC_JPEG_QUALITY })
+}
+
 async function heicToJpeg(file: File): Promise<Prepared> {
   try {
-    // 무거운 변환기는 HEIC 를 올릴 때만 불러온다, 첫 화면 꾸러미에 넣지 않는다
-    const { default: heic2any } = await import('heic2any')
-    const out = await heic2any({ blob: file, toType: 'image/jpeg', quality: HEIC_JPEG_QUALITY })
-    const blob = Array.isArray(out) ? out[0] : out
+    // 변환이 멈추면 그 줄이 «분석 중» 에 묶이고 같은 자리를 기다리는 줄도 막힌다, 그래서 시간을 건다
+    const blob = await withTimeout<Blob | null>(convertHeic(file), HEIC_CONVERT_TIMEOUT_MS, null)
     if (!blob) return { ok: false, error: UPLOAD_LIMIT.heicFailed }
     const jpg = jpegFile(blob, file)
     return jpg.size <= UPLOAD_BODY_LIMIT_BYTES ? { ok: true, file: jpg } : downscale(jpg)

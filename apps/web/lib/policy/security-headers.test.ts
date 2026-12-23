@@ -151,6 +151,10 @@ test('CSP 는 스크립트에 일회용 번호를 요구한다', () => {
     scriptSrcLines.some((l) => !l.includes("'unsafe-eval'")),
     "운영용 script-src 가 없다 — 'unsafe-eval' 없는 줄이 하나는 있어야 한다",
   )
+  // 위 검사는 «어느 한 줄» 만 본다. 운영 갈래를 직접 본다, 'wasm-unsafe-eval' 까지는 되고 'unsafe-eval' 은 안 된다 (I04g)
+  const prodScriptSrc = mw.match(/const scriptSrc = isProd\s*\?\s*(`[^`]*`)/)?.[1]
+  assert.ok(prodScriptSrc, '운영 script-src 갈래(isProd ? ...)를 못 찾았다')
+  assert.ok(!prodScriptSrc.includes("'unsafe-eval'"), `운영 script-src 에 'unsafe-eval' 이 있다\n  ${prodScriptSrc}`)
   assert.match(mw, /const isProd = process\.env\.NODE_ENV === 'production'/,
     '개발과 운영을 가르지 않으면 개발 편의가 운영으로 새 나간다')
   // 요청 헤더에 실어야 Next 가 자기 부트스트랩 스크립트에 nonce 를 붙인다.

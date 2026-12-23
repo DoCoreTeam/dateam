@@ -1,12 +1,16 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   rejectReason, mergeFiles, describeScanError, itemFromScan, failedItem, markDuplicates, mergeAdded,
   replaceRetried, computeTotals, hasServiceCharge, sortItems, missingExpenseCount, buildSettlementInput,
   deselectFiles, includeDuplicates, serializeDraft, parseDraft, runPool, filenameFromDisposition, imageUrl,
   totalMegabytes, dateWithDay, money, DRAFT_MAX_AGE_MS, MAX_FILE_BYTES, type ScanItem,
   fileKey, conflictClientIds, draftKeyFor, uploadPlan, fitWithin, jpgName, UPLOAD_BODY_LIMIT_BYTES, DRAFT_KEY,
-  fitWidth, pdfPageScale, stackedSize, PDF_MAX_PAGES,
+  fitWidth, pdfPageScale, stackedSize, PDF_MAX_PAGES, withTimeout, HEIC_CONVERT_TIMEOUT_MS,
   scanEndpoint, ocrFieldsChanged, markEdited, needsRescanConfirm, rescanSource, applyRescan,
   budgetDenialOf, budgetHoldUntil, nextBudgetHold, waitSecondsLeft, createScanHold, retimeWaiting,
   BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS, BUDGET_MAX_WAITS, type ScanClock, type ProgressItem,
@@ -437,4 +441,30 @@ test('대기 문구: 긴 줄표 없이 남은 초를 말하고, 0초면 다시 �
   assert.equal(SCAN_PROGRESS.waiting(31), 'AI 분당 한도 때문에 31초 기다리는 중')
   assert.equal(SCAN_PROGRESS.waiting(0), '다시 보내는 중')
   assert.ok(!SCAN_PROGRESS.waiting(5).includes(EM_DASH))
+})
+
+test('HEIC 변환은 제한 시간 안에 끝나지 않으면 그 줄만 실패로 끝나고 다른 줄은 이어 간다 (I04g)', async () => {
+  assert.equal(HEIC_CONVERT_TIMEOUT_MS, 60_000)
+  assert.equal(await withTimeout(Promise.resolve('jpg'), 50, null), 'jpg')
+  const never = new Promise<string>(() => {})
+  assert.equal(await withTimeout(never, 10, null), null)
+  await assert.rejects(withTimeout(Promise.reject(new Error('x')), 50, null))
+  // 멈춘 변환 하나가 같은 자리를 기다리는 줄을 막지 않는다
+  const files = ['a.heic', 'b.jpg', 'c.jpg']
+  const out = await runPool(files, async (name) => {
+    const work = name.endsWith('.heic') ? new Promise<string>(() => {}) : Promise.resolve(name)
+    return (await withTimeout(work, 10, null)) ?? UPLOAD_LIMIT.heicFailed
+  }, { concurrency: 1 })
+  assert.deepEqual(out, [UPLOAD_LIMIT.heicFailed, 'b.jpg', 'c.jpg'])
+})
+
+test('HEIC 변환기는 eval 없는 판을 쓰고 제한 시간을 건다 (운영 CSP 에 unsafe-eval 이 없다, I04g)', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const client = readFileSync(join(here, 'api-client.ts'), 'utf8')
+  assert.match(client, /import\('heic-to\/csp'\)/, 'heic-to 의 csp 판을 불러야 한다')
+  assert.ok(!client.includes('heic2any'), 'heic2any 는 new Function 을 써서 운영 CSP 에 막힌다')
+  assert.match(client, /withTimeout<[^>]*>\(convertHeic\(file\), HEIC_CONVERT_TIMEOUT_MS/, '변환에 제한 시간이 걸려야 한다')
+  const dist = readFileSync(createRequire(import.meta.url).resolve('heic-to/csp'), 'utf8')
+  assert.equal((dist.match(/new Function/g) ?? []).length, 0, '변환기 꾸러미에 new Function 이 있다')
+  assert.equal((dist.match(/(^|[^\w.$])eval\(/g) ?? []).length, 0, '변환기 꾸러미에 eval 이 있다')
 })
