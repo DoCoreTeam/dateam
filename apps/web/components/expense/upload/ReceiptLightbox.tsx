@@ -1,7 +1,9 @@
 'use client'
 
 // 영수증 원본 보기. 이미지는 /api/expense/images/{hash} 를 그대로 src 로 쓴다(내 것만 나온다)
-// PDF 는 이미지로 그릴 수 없어 문서 틀로 띄운다
+// 형식은 파일명이 아니라 창구가 준 내용으로 고른다. 먼저 그림으로 그려 보고,
+// 그림이 아니고 파일명이 PDF 면(4MB 이하 PDF 는 그대로 올라간다) 문서 틀로 띄운다
+// 큰 PDF 는 JPEG 로 바뀌어 올라가 파일명이 .pdf 여도 그림으로 나온다
 import { useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import NbModal from '@/components/ui/nb/NbModal'
@@ -17,10 +19,12 @@ interface Props {
 }
 
 export default function ReceiptLightbox({ hash, filename, onClose }: Props) {
-  const [failed, setFailed] = useState(false)
+  const [view, setView] = useState<'image' | 'pdf' | 'failed'>('image')
   const src = imageUrl(hash)
   if (!src) return null
-  const pdf = isPdfName(filename)
+  const failed = view === 'failed'
+  const pdf = view === 'pdf'
+  const onImageError = () => setView(isPdfName(filename) ? 'pdf' : 'failed')
   return (
     <NbModal
       title={LIGHTBOX.title}
@@ -39,7 +43,7 @@ export default function ReceiptLightbox({ hash, filename, onClose }: Props) {
         {!failed && !pdf && (
           // 원본 해상도를 그대로 보여야 해서 next/image 의 최적화를 거치지 않는다
           // eslint-disable-next-line @next/next/no-img-element
-          <img className={styles.lightboxImg} src={src} alt={filename} onError={() => setFailed(true)} />
+          <img className={styles.lightboxImg} src={src} alt={filename} onError={onImageError} />
         )}
       </div>
     </NbModal>

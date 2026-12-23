@@ -9,6 +9,7 @@ import type { ListQuery } from '@/lib/ui/list-query'
 import { EXPENSE_FIELD } from '@/lib/terms/expense'
 import { REVIEW, REVIEW_TABLE, wonText } from '@/lib/terms/expense-upload'
 import { computeTotals, dateWithDay, hasServiceCharge, imageUrl, isPdfName, money, sortItems, supplyOf, type ScanItem } from './upload-logic'
+import { CardPill } from '../receipts/CardPill'
 import ScanRowEditor from './ScanRowEditor'
 import styles from './upload.module.css'
 
@@ -16,22 +17,27 @@ interface Props {
   items: ScanItem[]
   onChange: (next: ScanItem[]) => void
   onOpenImage: (item: ScanItem) => void
+  /** 원본 보기가 열려 있는지. 열려 있으면 편집 칸의 Esc 는 원본 보기만 닫는다 */
+  imageOpen: boolean
 }
 
 const BASE_QUERY: ListQuery = { q: '', sort: { key: 'useDate', dir: 'asc' }, filters: {}, view: 'table', size: 100, mode: 'pages', page: 1 }
 const rowKey = (r: ScanItem) => r.clientId
 
+// 썸네일은 파일명이 아니라 실제로 저장된 형식으로 고른다. 큰 PDF 는 브라우저에서 JPEG 로 바뀌어 올라가
+// 파일명은 .pdf 여도 그림이 나온다. 그래서 먼저 그림으로 그려 보고, 그림이 아닐 때(이미지 창구가 PDF 를 줄 때)만 PDF 표지로 바꾼다
 function Thumb({ item, onOpen }: { item: ScanItem; onOpen: () => void }) {
+  const [notImage, setNotImage] = useState(false)
   const src = imageUrl(item.imageHash)
-  if (!src) return <span className={`${styles.thumb} ${styles.thumbEmpty}`} title={REVIEW.noImage} aria-label={REVIEW.noImage}>-</span>
+  if (!src || (notImage && !isPdfName(item.filename))) return <span className={`${styles.thumb} ${styles.thumbEmpty}`} title={REVIEW.noImage} aria-label={REVIEW.noImage}>-</span>
   return (
-    <button type="button" className={styles.thumb} aria-label={REVIEW_TABLE.thumbOpen(item.filename)}
+    <button type="button" className={styles.thumb} aria-label={REVIEW_TABLE.thumbOpen(item.filename)} title={REVIEW_TABLE.thumbOpen(item.filename)}
       onClick={(e) => { e.stopPropagation(); onOpen() }}>
-      {isPdfName(item.filename)
+      {notImage
         ? <span className={styles.faint}>{REVIEW.pdfThumb}</span>
         // 작은 미리보기라 next/image 최적화 대상이 아니다(로그인한 사람만 받는 창구)
         // eslint-disable-next-line @next/next/no-img-element
-        : <img src={src} alt="" loading="lazy" />}
+        : <img src={src} alt="" loading="lazy" onError={() => setNotImage(true)} />}
     </button>
   )
 }
@@ -40,7 +46,8 @@ function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void):
   const amount = (n: number) => <span className={styles.num}>{money(n)}</span>
   const cols: ColumnDef<ScanItem>[] = [
     { key: 'image', header: EXPENSE_FIELD.image, noLabel: true, cell: (r) => <Thumb item={r} onOpen={() => onOpenImage(r)} /> },
-    { key: 'cardType', header: REVIEW.colCard, cell: (r) => <span className={styles.muted}>{r.cardType}</span> },
+    { key: 'filename', header: EXPENSE_FIELD.filename, cell: (r) => <span className={`${styles.nameText} ${styles.muted}`} title={r.filename}>{r.filename}</span> },
+    { key: 'cardType', header: EXPENSE_FIELD.cardType, cell: (r) => <CardPill cardType={r.cardType} /> },
     {
       key: 'useDate', header: REVIEW.colDate, sortable: true,
       cell: (r) => { const d = dateWithDay(r.useDate); return <span className={`${styles.num}${d.weekend ? ` ${styles.weekend}` : ''}`}>{d.text}</span> },
@@ -73,7 +80,7 @@ function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void):
   return cols
 }
 
-export default function ScanReviewTable({ items, onChange, onOpenImage }: Props) {
+export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpen }: Props) {
   const [query, setQuery] = useState<ListQuery>(BASE_QUERY)
   const [editing, setEditing] = useState<string | null>(null)
 
@@ -92,7 +99,16 @@ export default function ScanReviewTable({ items, onChange, onOpenImage }: Props)
   function saveRow(next: ScanItem) {
     onChange(items.map((r) => (r.clientId === next.clientId ? next : r)))
     const i = rows.findIndex((r) => r.clientId === next.clientId)
-    setEditing(i >= 0 && i < rows.length - 1 ? rows[i + 1].clientId : null)
+    const following = i >= 0 && i < rows.length - 1 ? rows[i + 1] : null
+    setEditing(following?.clientId ?? null)
+    // 다음 줄을 열면 그 영수증 원본을 먼저 띄운다 (Esc 로 닫고 바로 입력)
+    if (following?.imageHash) onOpenImage(following)
+  }
+
+  function toggleRow(r: ScanItem) {
+    if (editing === r.clientId) { setEditing(null); return }
+    setEditing(r.clientId)
+    if (r.imageHash) onOpenImage(r)
   }
 
   return (
@@ -104,7 +120,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage }: Props)
         rowKey={rowKey}
         onChange={(patch) => setQuery((q) => ({ ...q, ...patch }))}
         empty={{ title: REVIEW.emptyTitle, description: REVIEW.emptyDesc }}
-        onRowClick={(r) => setEditing((cur) => (cur === r.clientId ? null : r.clientId))}
+        onRowClick={toggleRow}
         renderExpanded={(r) => (r.clientId === editing ? (
           <ScanRowEditor
             key={r.clientId}
@@ -113,6 +129,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage }: Props)
             count={rows.length}
             onSave={saveRow}
             onCancel={() => setEditing(null)}
+            imageOpen={imageOpen}
           />
         ) : null)}
         selection={{

@@ -1,7 +1,7 @@
 'use client'
 
 // 영수증 한 줄 펼침 편집 (spec 9.3). 저장은 바뀐 칸만 PATCH 로 보낸다
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import NbButton from '@/components/ui/nb/NbButton'
 import MoneyField from '@/components/ui/MoneyField'
@@ -89,6 +89,7 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
   const [attendees, setAttendees] = useState(row.attendees ?? '')
   const [nationalProject, setNationalProject] = useState(row.nationalProject || EXPENSE_NO_NATIONAL_PROJECT)
   const [saving, setSaving] = useState(false)
+  const hintId = useId()
   const [error, setError] = useState<string | null>(null)
 
   const supply = useMemo(
@@ -132,11 +133,13 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.cardNumber}</span>
-          <input className="input-field" value={cardNumber} placeholder={EXPENSE_EDIT.cardNumberHint} onChange={(e) => setCardNumber(e.target.value)} />
+          <input className="input-field" value={cardNumber} aria-describedby={`${hintId}-card`} onChange={(e) => setCardNumber(e.target.value)} />
+          <span id={`${hintId}-card`} className={styles.fileName}>{EXPENSE_EDIT.cardNumberHint}</span>
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.useDate}</span>
-          <input className="input-field" value={useDate} placeholder={EXPENSE_EDIT.useDateHint} onChange={(e) => setUseDate(e.target.value)} />
+          <input className="input-field" value={useDate} aria-describedby={`${hintId}-date`} onChange={(e) => setUseDate(e.target.value)} />
+          <span id={`${hintId}-date`} className={styles.fileName}>{EXPENSE_EDIT.useDateHint}</span>
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.vendorName}</span>
@@ -152,19 +155,23 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.serviceCharge}</span>
-          <MoneyField className="input-field" value={service} placeholder={EXPENSE_EDIT.serviceHint} onValueChange={setService} />
+          <MoneyField className="input-field" value={service} aria-describedby={`${hintId}-service`} onValueChange={setService} />
+          <span id={`${hintId}-service`} className={styles.fileName}>{EXPENSE_EDIT.serviceHint}</span>
         </label>
         <div className={styles.field}>
           <span className="label">{EXPENSE_FIELD.supplyAmount}</span>
-          <output className={styles.readonly} title={EXPENSE_EDIT.supplyHint}>{wonText(supply)}</output>
+          <output className={styles.readonly} aria-describedby={`${hintId}-supply`}>{wonText(supply)}</output>
+          <span id={`${hintId}-supply`} className={styles.fileName}>{EXPENSE_EDIT.supplyHint}</span>
         </div>
         <label className={`${styles.field} ${styles.wide}`}>
           <span className="label">{EXPENSE_FIELD.expenseDetail}</span>
-          <input className="input-field" value={expenseDetail} placeholder={EXPENSE_EDIT.detailHint} onChange={(e) => setExpenseDetail(e.target.value)} />
+          <input className="input-field" value={expenseDetail} aria-describedby={`${hintId}-detail`} onChange={(e) => setExpenseDetail(e.target.value)} />
+          <span id={`${hintId}-detail`} className={styles.fileName}>{EXPENSE_EDIT.detailHint}</span>
         </label>
         <label className={`${styles.field} ${styles.wide}`}>
           <span className="label">{EXPENSE_FIELD.attendees}</span>
-          <input className="input-field" value={attendees} placeholder={EXPENSE_EDIT.attendeesHint} onChange={(e) => setAttendees(e.target.value)} />
+          <input className="input-field" value={attendees} aria-describedby={`${hintId}-attendees`} onChange={(e) => setAttendees(e.target.value)} />
+          <span id={`${hintId}-attendees`} className={styles.fileName}>{EXPENSE_EDIT.attendeesHint}</span>
         </label>
         <label className={`${styles.field} ${styles.wide}`}>
           <span className="label">{EXPENSE_FIELD.nationalProject}</span>
@@ -174,7 +181,7 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
       {error && <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.editorFoot}>
         <NbButton variant="danger-ghost" type="button" onClick={onDelete}>
-          <Trash2 size={14} /> {EXPENSE_LIST.remove}
+          <Trash2 size={14} aria-hidden /> {EXPENSE_LIST.remove}
         </NbButton>
         <div className={styles.footRight}>
           <NbButton variant="ghost" type="button" onClick={onCancel}>{EXPENSE_EDIT.cancel}</NbButton>

@@ -3,12 +3,13 @@
 // OCR 검토 표의 한 줄 펼침 편집 (spec 9.2). 고친 값은 서버로 보내지 않고 검토 목록에만 담는다
 // 공급가액은 총액 - 부가세 - 봉사료로 늘 계산하고 직접 고치지 않는다
 // Cmd 또는 Ctrl + Enter 는 저장 후 다음 줄, Esc 는 취소
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import NbButton from '@/components/ui/nb/NbButton'
 import MoneyField from '@/components/ui/MoneyField'
 import { isEnterKey } from '@/lib/ui/ime'
 import type { CardType } from '@/lib/expense/rules'
 import { EXPENSE_CARD_TYPES, EXPENSE_FIELD, EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
+import { EXPENSE_EDIT } from '@/lib/terms/expense-list'
 import { EDIT_FORM, REVIEW_TABLE, wonText } from '@/lib/terms/expense-upload'
 import { money, supplyOf, type ScanItem } from './upload-logic'
 import styles from './upload.module.css'
@@ -20,12 +21,15 @@ interface Props {
   count: number
   onSave: (next: ScanItem) => void
   onCancel: () => void
+  /** 원본 보기가 열려 있으면 Esc 는 그 창만 닫고 편집은 남긴다 */
+  imageOpen?: boolean
 }
 
 const digits = (n: number) => (Number.isFinite(n) ? String(Math.round(n)) : '0')
 const asCardType = (v: string): CardType => (v.includes('법인') ? '법인카드' : '개인카드')
 
-export default function ScanRowEditor({ item, position, count, onSave, onCancel }: Props) {
+export default function ScanRowEditor({ item, position, count, onSave, onCancel, imageOpen = false }: Props) {
+  const hintId = useId()
   const [cardType, setCardType] = useState<CardType>(item.cardType)
   const [cardNumber, setCardNumber] = useState(item.cardNumber)
   const [useDate, setUseDate] = useState(item.useDate)
@@ -63,7 +67,10 @@ export default function ScanRowEditor({ item, position, count, onSave, onCancel 
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'Escape') { e.stopPropagation(); onCancel(); return }
+    if (e.key === 'Escape') {
+      if (imageOpen) return
+      e.stopPropagation(); onCancel(); return
+    }
     if (isEnterKey(e) && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
   }
 
@@ -84,11 +91,13 @@ export default function ScanRowEditor({ item, position, count, onSave, onCancel 
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.cardNumber}</span>
-          <input className="input-field" value={cardNumber} placeholder={EDIT_FORM.cardNumber} onChange={(e) => setCardNumber(e.target.value)} />
+          <input className="input-field" value={cardNumber} aria-describedby={`${hintId}-card`} onChange={(e) => setCardNumber(e.target.value)} />
+          <span id={`${hintId}-card`} className={styles.faint}>{EXPENSE_EDIT.cardNumberHint}</span>
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.useDate}</span>
-          <input className="input-field" value={useDate} placeholder={EDIT_FORM.datePlaceholder} onChange={(e) => setUseDate(e.target.value)} />
+          <input className="input-field" value={useDate} aria-describedby={`${hintId}-date`} onChange={(e) => setUseDate(e.target.value)} />
+          <span id={`${hintId}-date`} className={styles.faint}>{EXPENSE_EDIT.useDateHint}</span>
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.vendorName}</span>
@@ -106,29 +115,33 @@ export default function ScanRowEditor({ item, position, count, onSave, onCancel 
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.serviceCharge}</span>
-          <MoneyField value={service} onValueChange={setService} />
+          <MoneyField value={service} aria-describedby={`${hintId}-service`} onValueChange={setService} />
+          <span id={`${hintId}-service`} className={styles.faint}>{EXPENSE_EDIT.serviceHint}</span>
         </label>
         <div className={styles.field}>
-          <span className="label">{EDIT_FORM.supplyLabel}</span>
-          <output className={styles.readonly} title={EDIT_FORM.supplyHint}>{wonText(money(supply))}</output>
+          <span className="label">{EXPENSE_FIELD.supplyAmount}</span>
+          <output className={styles.readonly} aria-describedby={`${hintId}-supply`}>{wonText(money(supply))}</output>
+          <span id={`${hintId}-supply`} className={styles.faint}>{EXPENSE_EDIT.supplyHint}</span>
         </div>
       </div>
       <div className={styles.grid2}>
         <label className={styles.field}>
-          <span className="label">{EDIT_FORM.expenseLabel}</span>
+          <span className="label">{EXPENSE_FIELD.expenseDetail}</span>
           <input
             className="input-field"
             value={expenseDetail}
-            placeholder={EDIT_FORM.expensePlaceholder}
             aria-invalid={missing}
+            aria-describedby={`${hintId}-detail`}
             onChange={(e) => setExpenseDetail(e.target.value)}
             autoFocus
           />
+          <span id={`${hintId}-detail`} className={styles.faint}>{EXPENSE_EDIT.detailHint}</span>
           {missing && <span className={styles.faint}>{REVIEW_TABLE.expenseRequired}</span>}
         </label>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.attendees}</span>
-          <input className="input-field" value={attendees} placeholder={EDIT_FORM.attendeesPlaceholder} onChange={(e) => setAttendees(e.target.value)} />
+          <input className="input-field" value={attendees} aria-describedby={`${hintId}-attendees`} onChange={(e) => setAttendees(e.target.value)} />
+          <span id={`${hintId}-attendees`} className={styles.faint}>{EXPENSE_EDIT.attendeesHint}</span>
         </label>
       </div>
       <label className={styles.field}>
