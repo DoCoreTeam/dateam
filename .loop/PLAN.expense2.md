@@ -40,7 +40,7 @@
 의존: 없음
 
 ### I02 업로드 파일 형식을 내용으로 판정
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/app/api/expense/scan/route.ts, apps/web/lib/expense/sniff.ts (신규), apps/web/lib/expense/sniff.test.ts (신규), apps/web/package.json
 감사 기준:
