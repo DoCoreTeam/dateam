@@ -61,6 +61,8 @@ export const EXPENSE_LIST = {
   downloadFail: '내려받지 못했습니다.',
   missingImages: (n: number) => `받았습니다. 원본 이미지를 찾지 못한 영수증 ${n}건은 묶음에 빠졌거나 빈 파일로 들어갔습니다.`,
   saveFail: '저장하지 못했습니다.',
+  /** 요청이 서버에 닿지 못했을 때(fetch 의 Failed to fetch 같은 원문 대신). failed 는 「저장하지 못했습니다.」 같은 완성된 실패 문장 */
+  networkFail: (failed: string) => `연결이 끊겨 ${failed.replace(/[.\s]+$/, '')}. 연결을 확인하고 다시 눌러 주세요.`,
   saved: '저장했습니다',
   deleted: '삭제했습니다',
   selectAllFiltered: (n: number) => `거른 결과 ${n}건 모두 고르기`,

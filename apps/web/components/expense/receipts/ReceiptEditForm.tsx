@@ -13,6 +13,7 @@ import { EXPENSE_EDIT, EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { wonText } from './format'
 import { changedFields } from './receipt-filter'
 import styles from './receipts.module.css'
+import { errorText } from '../fetch-error'
 
 interface Props {
   row: ReceiptRow
@@ -102,7 +103,7 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
       const next = toPatch({ cardType, cardNumber, useDate, vendorName, total, vat, service, expenseDetail, attendees, nationalProject })
       await onSave(changedFields(base, next))
     } catch (e) {
-      setError(e instanceof Error ? e.message : EXPENSE_LIST.saveFail)
+      setError(errorText(e, EXPENSE_LIST.saveFail))
     } finally {
       setSaving(false)
     }

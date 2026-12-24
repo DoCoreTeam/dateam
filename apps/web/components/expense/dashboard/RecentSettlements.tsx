@@ -18,6 +18,7 @@ import { downloadSettlement } from '../receipts/api'
 import { CardPill } from '../receipts/CardPill'
 import { wonText } from '../receipts/format'
 import styles from './dashboard.module.css'
+import { errorText, loadErrorView } from '../fetch-error'
 
 export const RECENT_URL = '/api/expense/settlements?limit=10'
 
@@ -44,7 +45,7 @@ export default function RecentSettlements({ canExport, canWrite }: RecentSettlem
       const missing = await downloadSettlement(s.id, kind, EXPENSE_LIST.downloadFail)
       if (missing > 0) setFailure(EXPENSE_LIST.missingImages(missing))
     } catch (e) {
-      setFailure(e instanceof Error ? e.message : EXPENSE_LIST.downloadFail)
+      setFailure(errorText(e, EXPENSE_LIST.downloadFail))
     } finally { setBusyId(null) }
   }
 
@@ -97,7 +98,7 @@ export default function RecentSettlements({ canExport, canWrite }: RecentSettlem
         query={FIXED_QUERY}
         rowKey={(s) => s.id}
         loading={isLoading}
-        error={error ? { message: EXPENSE_DASHBOARD.listError, code: error instanceof Error ? error.message : undefined, onRetry: () => void mutate() } : null}
+        error={error ? { ...loadErrorView(error, EXPENSE_DASHBOARD.listError), onRetry: () => void mutate() } : null}
         empty={{ title: EXPENSE_DASHBOARD.emptyTitle, description: EXPENSE_DASHBOARD.emptyDesc, action: canWrite ? { label: EXPENSE_SCREEN.upload, href: '/expense/upload' } : undefined }}
       />
     </section>

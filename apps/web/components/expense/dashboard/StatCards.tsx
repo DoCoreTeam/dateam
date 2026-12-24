@@ -11,6 +11,7 @@ import type { ExpenseStats } from '@/lib/expense/types'
 import { EXPENSE_DASHBOARD } from '@/lib/terms/expense-list'
 import { wonText } from '../receipts/format'
 import styles from './dashboard.module.css'
+import { loadErrorView } from '../fetch-error'
 
 export const STATS_URL = '/api/expense/stats'
 
@@ -33,7 +34,8 @@ export default function StatCards() {
   const { data, error, isLoading, mutate } = useSWR<ExpenseStats>(STATS_URL, fetcher)
 
   if (error) {
-    return <ErrorState message={EXPENSE_DASHBOARD.statsError} code={error instanceof Error ? error.message : undefined} onRetry={() => void mutate()} />
+    const view = loadErrorView(error, EXPENSE_DASHBOARD.statsError)
+    return <ErrorState message={view.message} code={view.code} onRetry={() => void mutate()} />
   }
   if (isLoading || !data) {
     return (

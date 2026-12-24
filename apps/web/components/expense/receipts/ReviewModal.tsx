@@ -13,6 +13,7 @@ import { EXPENSE_EDIT, EXPENSE_LIST, EXPENSE_REVIEW } from '@/lib/terms/expense-
 import { CardPill } from './CardPill'
 import { wonText } from './format'
 import styles from './review.module.css'
+import { errorText } from '../fetch-error'
 
 interface Props {
   rows: ReceiptRow[]
@@ -166,7 +167,7 @@ export default function ReviewModal({ rows, onSave, onClose }: Props) {
       if (isLast) onClose()
       else goTo(index + 1)
     } catch (e) {
-      setError(e instanceof Error ? e.message : EXPENSE_LIST.saveFail)
+      setError(errorText(e, EXPENSE_LIST.saveFail))
     } finally {
       setSaving(false)
     }

@@ -22,6 +22,8 @@ import type { ReceiptPatch, ReceiptRow, SettlementCreateResult } from '@/lib/exp
 import { MAX_RECEIPTS_PER_SETTLEMENT } from '@/lib/expense/service-shape'
 import { EXPENSE_CARD_TYPES, EXPENSE_SCREEN } from '@/lib/terms/expense'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
+import { errorText, loadErrorView } from '../fetch-error'
+
 import { RECEIPTS_URL, createSettlementFromSaved, deleteReceipt, downloadSelected, downloadSettlement, patchReceipt } from './api'
 import {
   asCardTab, asSettleTab, asSortKey, countByTab, countBySettle, filterReceipts, hasCondition, pageSlice, settleBlock, sortReceipts, sumAmount,
@@ -33,6 +35,12 @@ import ReceiptEditForm from './ReceiptEditForm'
 import ReviewModal from './ReviewModal'
 import PeriodFilter from './PeriodFilter'
 import styles from './receipts.module.css'
+
+/** 목록 불러오기 실패 판의 글. 서버 문장은 예전처럼 머리 문장 뒤에 잇고, 연결 실패는 용어집 문구만 */
+function listLoadError(e: unknown): { message: string } {
+  const view = loadErrorView(e, EXPENSE_LIST.loadError)
+  return { message: view.code ? `${view.message} ${view.code}` : view.message }
+}
 
 const LIST_DEFAULTS: ListDefaults = {
   sort: { key: 'useDate', dir: 'desc' },
@@ -132,7 +140,8 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
       say({ kind: 'ok', text: EXPENSE_LIST.deleted })
       await mutate()
     } catch (e) {
-      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.bulkDeleteFail })
+      const text = errorText(e, EXPENSE_LIST.bulkDeleteFail)
+      if (text) say({ kind: 'error', text })
     }
   }
 
@@ -169,7 +178,8 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
       setStatus({ kind: 'ok', text: EXPENSE_LIST.settleDone(result.receiptCount, wonText(result.totalAmount)) })
       setMade(result)
     } catch (e) {
-      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.settleFail })
+      const text = errorText(e, EXPENSE_LIST.settleFail)
+      if (text) say({ kind: 'error', text })
       // 그사이 다른 곳에서 붙었을 수 있다 (409), 목록을 새로 읽는다
       void mutate()
     } finally { setSettling(false) }
@@ -192,7 +202,8 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
       const missing = await job()
       if (missing > 0) say({ kind: 'error', text: EXPENSE_LIST.missingImages(missing) })
     } catch (e) {
-      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.downloadFail })
+      const text = errorText(e, EXPENSE_LIST.downloadFail)
+      if (text) say({ kind: 'error', text })
     } finally { setDownloading(false) }
   }
 
@@ -340,7 +351,7 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
         rowKey={getId}
         onChange={changeQuery}
         loading={isLoading}
-        error={error ? { message: `${EXPENSE_LIST.loadError} ${error instanceof Error ? error.message : ''}`.trim(), onRetry: () => void mutate() } : null}
+        error={error ? { ...listLoadError(error), onRetry: () => void mutate() } : null}
         empty={
           all.length === 0
             ? { title: EXPENSE_LIST.emptyTitle, description: EXPENSE_LIST.emptyDesc, action: canWrite ? { label: EXPENSE_SCREEN.upload, href: '/expense/upload' } : undefined }
