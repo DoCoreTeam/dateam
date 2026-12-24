@@ -5,7 +5,7 @@ import 'server-only'
 // 같은 원본(sha256)은 사용자별 캐시에서 바로 돌려주고 AI 를 안 부른다.
 // 캐시가 없으면 teamda 공통 호출기(callGeminiJson)로 Gemini 에 원본을 그대로 넘긴다.
 //   키는 resolveProviderKey('gemini') 한 자리에서만 고른다 (판을 보는 자리, 직접 읽으면 개발 판이 운영 키를 집는다)
-//   모델은 관리자 설정(META gemini_model) 을 따른다, 못 쓰는 모델이면 공통 호출기가 사슬로 대체한다
+//   모델은 관리자 설정의 영수증 판독 모델(META expense_ocr_model), 비었으면 공통 모델(META gemini_model) 을 따른다 (ocr-model.ts), 못 쓰는 모델이면 공통 호출기가 사슬로 대체한다
 //   PDF 는 Gemini 가 그대로 읽으므로 PNG 로 바꾸지 않는다 (DARA 는 PyMuPDF 로 렌더링했음)
 // 원본은 회사 드라이브에 두고(storage.ts) 캐시에는 파일 id 만 남긴다.
 //
@@ -24,6 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/server'
 import { callGeminiJson, GeminiCallError } from '@/lib/ai/gemini-call'
 import { DEFAULT_GEMINI_MODEL } from '@/lib/ai/gemini-model'
+import { pickExpenseOcrModel } from './ocr-model.ts'
 import { messageFor, resolveProviderKey } from '@/lib/ai/provider-key-source'
 import { BudgetDeniedError } from '@/lib/ai/budget'
 import { saveReceiptImage } from './storage.ts'
@@ -178,7 +179,7 @@ async function configuredModel(): Promise<string> {
     const admin = createAdminClient() as any
     const { data } = await admin.from('org_content').select('value').eq('key', 'META').single()
     const meta = (data?.value as Record<string, unknown>) ?? {}
-    return (typeof meta.gemini_model === 'string' ? meta.gemini_model : '') || DEFAULT_GEMINI_MODEL
+    return pickExpenseOcrModel(meta)
   } catch {
     return DEFAULT_GEMINI_MODEL
   }

@@ -83,6 +83,7 @@ export const ADMIN_DEFS: ActionDef[] = [
   { op: "action app/admin/settings/actions.ts#saveProviderKey", name: "admin.settings.save-provider-key", scope: "admin", cli: "admin settings save-provider-key" },
   { op: "action app/admin/settings/actions.ts#saveProviderModel", name: "admin.settings.save-provider-model", scope: "admin", cli: "admin settings save-provider-model" },
   { op: "action app/admin/settings/actions.ts#saveTokenAlertThreshold", name: "admin.settings.save-token-alert-threshold", scope: "admin", cli: "admin settings save-token-alert-threshold" },
+  { op: "action app/admin/settings/actions.ts#saveExpenseOcrModel", name: "admin.settings.save-expense-ocr-model", scope: "admin", cli: "admin settings save-expense-ocr-model" },
   { op: "action app/admin/settings/actions.ts#saveTranscriptionModel", name: "admin.settings.save-transcription-model", scope: "admin", cli: "admin settings save-transcription-model" },
   { op: "action app/admin/settings/actions.ts#saveVercelKey", name: "admin.settings.save-vercel-key", scope: "admin", cli: "admin settings save-vercel-key" },
   { op: "action app/admin/settings/actions.ts#saveYoutubeKey", name: "admin.settings.save-youtube-key", scope: "admin", cli: "admin settings save-youtube-key" },

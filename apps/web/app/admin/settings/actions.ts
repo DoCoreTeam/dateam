@@ -35,6 +35,8 @@ import {
 } from '@/lib/ai/key-store'
 import { getProvider } from '@/lib/ai-chat/registry'
 import { getProviderErrorDetail } from '@/lib/ai-chat/probe-result'
+import { EXPENSE_OCR_MODEL_META, isValidModelName } from '@/lib/expense/ocr-model'
+import { EXPENSE_OCR_MODEL_TERMS } from '@/lib/terms/expense'
 
 // 회의 녹음 전사 설정 — 키가 아니라 전사 갈래의 값이라 공급자 창구와 따로 둔다
 // (키 자체는 Groq 공급자 키를 그대로 쓴다)
@@ -585,6 +587,30 @@ export async function saveTranscriptionModel(model: string): Promise<{ ok: boole
   // "설정했는데 왜 이 모델이지"를 아무도 설명 못 한다.
   if (model.trim()) next[TRANSCRIPTION_MODEL_META] = model.trim()
   else delete next[TRANSCRIPTION_MODEL_META]
+
+  const { error } = await setMetaValue(client, next)
+  if (error) return { ok: false, error: '저장 중 오류가 발생했습니다' }
+
+  revalidatePath('/admin/settings')
+  return { ok: true }
+}
+
+/**
+ * 영수증 판독 모델을 저장한다. 비우면 칸을 지워 공통 Gemini 모델을 따른다.
+ * 관리자만 지난다, 값은 모델 이름 형식만 받는다 (ocr-model.ts isValidModelName). 키는 읽지 않는다.
+ */
+export async function saveExpenseOcrModel(model: string): Promise<{ ok: boolean; error?: string }> {
+  const client = await requireAdmin()
+  if (!client) return { ok: false, error: '관리자 권한이 필요합니다' }
+
+  if (typeof model !== 'string') return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.invalidName }
+  const name = model.trim()
+  if (name && !isValidModelName(name)) return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.invalidName }
+
+  const meta = await getMetaValue(client)
+  const next = { ...meta }
+  if (name) next[EXPENSE_OCR_MODEL_META] = name
+  else delete next[EXPENSE_OCR_MODEL_META]
 
   const { error } = await setMetaValue(client, next)
   if (error) return { ok: false, error: '저장 중 오류가 발생했습니다' }
