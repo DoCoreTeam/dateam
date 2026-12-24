@@ -36,6 +36,18 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.125',
+    date: '2026-12-24',
+    title: '정산서를 만들지 않고 영수증만 저장해 두었다가 나중에 정산서로 묶을 수 있어요',
+    items: [
+      { kind: 'feature', emoji: '💾', headline: '정산서 없이 영수증만 저장할 수 있어요', detail: '영수증을 올려 검토한 뒤 정산서 없이 저장을 누르면 영수증 목록에 남아요. 정산서는 나중에 만들어도 돼요.' },
+      { kind: 'feature', emoji: '🏷️', headline: '정산서를 아직 안 만든 영수증이 한눈에 보여요', detail: '영수증 목록에 정산서 미생성 표시가 붙고, 정산서 전체, 생성됨, 미생성으로 걸러 볼 수 있어요. 정산 현황에도 미생성 건수와 금액 카드가 생겼고 누르면 그 목록으로 가요.' },
+      { kind: 'feature', emoji: '🧾', headline: '목록에서 골라 정산서를 만들 수 있어요', detail: '미생성 영수증을 골라 선택 정산서 만들기를 누르면 건수와 합계를 확인한 뒤 정산서가 만들어지고 바로 엑셀과 ZIP 을 받을 수 있어요. 지출내역이 빈 영수증이 있으면 먼저 채우라고 알려 드려요.' },
+      { kind: 'fix', emoji: '🔁', headline: '다시 읽기를 해도 중복 표시가 꼬이지 않아요', detail: '같은 영수증 두 장 중 하나를 다시 읽으면 두 줄이 서로를 중복이라고 가리키던 문제를 고쳤어요.' },
+      { kind: 'improve', emoji: '⌨️', headline: '정산서 없이 저장과 골라 만들기를 teamda 에서도 할 수 있어요', detail: 'teamda work expense receipt-save 로 저장하고, settlement-create 에 receiptIds 를 주면 저장한 영수증으로 정산서를 만들어요.', developer: true },
+    ],
+  },
+  {
     version: '0.11.122',
     date: '2026-12-24',
     title: '영수증 판독에 쓸 AI 모델을 따로 고를 수 있어요',
