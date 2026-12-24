@@ -1,7 +1,7 @@
 // 영수증 정산: 정산 현황 (spec 9.1, P0191)
 // 접근 권한은 이 묶음의 layout 이 canOpen('/expense') 로 막는다. 데이터는 화면이 /api/expense/* 에서 받는다
 import { Upload } from 'lucide-react'
-import { canWrite } from '@/lib/access/guard'
+import { canExport, canWrite } from '@/lib/access/guard'
 import { EXPENSE_HREF } from '@/lib/expense/service'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import PageHeader from '@/components/ui/PageHeader'
@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic'
 export default async function ExpenseDashboardPage() {
   // 쓰기 판정은 창구와 같은 함수다. 화면은 단추만 끄고 막는 것은 창구다
   const canWriteExpense = await canWrite(EXPENSE_HREF)
+  const canExportExpense = await canExport(EXPENSE_HREF)
   return (
     <div>
       <PageHeader
@@ -33,7 +34,7 @@ export default async function ExpenseDashboardPage() {
       />
       <div className={styles.screen}>
         <StatCards />
-        <RecentSettlements />
+        <RecentSettlements canExport={canExportExpense} canWrite={canWriteExpense} />
       </div>
     </div>
   )

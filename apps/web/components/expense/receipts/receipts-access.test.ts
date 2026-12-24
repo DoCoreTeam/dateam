@@ -30,7 +30,7 @@ test('화면 세 곳은 창구와 같은 판정을 서버에서 읽는다', () =
     assert.match(src, /await canWrite\(EXPENSE_HREF\)/, `${p}: canWrite(EXPENSE_HREF) 를 안 읽는다`)
     assert.ok(!src.includes("'use client'"), `${p}: 판정은 서버 컴포넌트가 읽는다`)
   }
-  assert.match(read(PAGES[1]), /<ReceiptsClient canWrite=\{canWriteExpense\} \/>/)
+  assert.match(read(PAGES[1]), /<ReceiptsClient canWrite=\{canWriteExpense\} canExport=\{canExportExpense\} \/>/)
   assert.match(read(PAGES[2]), /<UploadClient canWrite=\{canWriteExpense\} \/>/)
 })
 
@@ -51,6 +51,29 @@ test('쓰기 창구는 화면과 따로 canWrite 로 막는다', () => {
   }
   // PATCH 와 DELETE 둘 다
   assert.equal((read(WRITE_ROUTES[0]).match(/await canWrite\(EXPENSE_HREF\)/g) ?? []).length, 2)
+})
+
+test('받기 단추는 창구와 같은 canExport 를 받아 끄고 이유를 단다', () => {
+  // 실측 2026-12-24: 내보내기 차단인 사람에게 받기 단추가 켜진 채 보이고, 누른 뒤에야 403 을 받았다
+  for (const p of [PAGES[0], PAGES[1]]) {
+    assert.match(read(p), /await canExport\(EXPENSE_HREF\)/, `${p}: canExport(EXPENSE_HREF) 를 안 읽는다`)
+  }
+  assert.match(read(PAGES[0]), /<RecentSettlements canExport=\{canExportExpense\} canWrite=\{canWriteExpense\} \/>/)
+  const list = read('components/expense/receipts/ReceiptsClient.tsx')
+  assert.equal((list.match(/disabled=\{downloading \|\| !canExport\} title=\{exportTitle\}/g) ?? []).length, 2, '선택 엑셀 ZIP 받기를 안 끈다')
+  assert.match(list, /canExport \? undefined : EXPORT_DENIED/, '꺼진 이유를 안 보인다')
+  const cols = read('components/expense/receipts/receipt-columns.tsx')
+  assert.equal((cols.match(/disabled=\{!r\.settlementId \|\| !h\.canExport\}/g) ?? []).length, 2, '줄의 엑셀 ZIP 단추를 안 끈다')
+  assert.match(cols, /if \(!h\.canExport\) return EXPORT_DENIED/)
+  const recent = read('components/expense/dashboard/RecentSettlements.tsx')
+  assert.equal((recent.match(/busyId === s\.id \|\| !canExport\}/g) ?? []).length, 2, '다시 받기 단추를 안 끈다')
+  assert.match(recent, /action: canWrite \? \{ label: EXPENSE_SCREEN\.upload/, '보기만인 사람의 빈 상태에 올리기 링크를 단다')
+})
+
+test('내보내기 창구는 화면과 따로 canExport 로 막는다', () => {
+  for (const p of ['app/api/expense/receipts/export/route.ts', 'app/api/expense/settlements/[id]/excel-export/route.ts', 'app/api/expense/settlements/[id]/zip-export/route.ts']) {
+    assert.match(read(p), /if \(!\(await canExport\(EXPENSE_HREF\)\)\) return NextResponse\.json\(\{ error: EXPORT_DENIED \}, \{ status: 403 \}\)/, `${p}: canExport 403 이 없다`)
+  }
 })
 
 test('거른 결과 전체 받기는 창구 상한과 같은 값을 쓴다', () => {

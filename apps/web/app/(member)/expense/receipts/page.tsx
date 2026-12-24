@@ -2,7 +2,7 @@
 // 접근 권한은 이 묶음의 layout 이 canOpen('/expense') 로 막는다
 import { Suspense } from 'react'
 import { Upload } from 'lucide-react'
-import { canWrite } from '@/lib/access/guard'
+import { canExport, canWrite } from '@/lib/access/guard'
 import { EXPENSE_HREF } from '@/lib/expense/service'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import PageHeader from '@/components/ui/PageHeader'
@@ -17,6 +17,7 @@ export const dynamic = 'force-dynamic'
 export default async function ExpenseReceiptsPage() {
   // 쓰기 판정은 창구와 같은 함수다. 화면은 단추만 끄고 막는 것은 창구다
   const canWriteExpense = await canWrite(EXPENSE_HREF)
+  const canExportExpense = await canExport(EXPENSE_HREF)
   return (
     <div>
       <PageHeader
@@ -33,7 +34,7 @@ export default async function ExpenseReceiptsPage() {
       />
       {/* 목록 조건을 주소에서 읽으므로(useSearchParams) Suspense 경계 안에 둔다 */}
       <Suspense fallback={<SkelList rows={6} />}>
-        <ReceiptsClient canWrite={canWriteExpense} />
+        <ReceiptsClient canWrite={canWriteExpense} canExport={canExportExpense} />
       </Suspense>
     </div>
   )

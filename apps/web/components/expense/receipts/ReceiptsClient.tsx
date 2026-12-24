@@ -3,6 +3,7 @@
 // 영수증 목록 (spec 9.3). 내 영수증 전체를 한 번 받아 탭, 검색, 기간, 정렬, 쪽을 화면에서 적용한다(DARA 와 같다)
 // 거르기 조건은 주소에 남는다(useListQuery), 새로고침하거나 링크를 나눠도 같은 목록이 보인다
 import { useCallback, useMemo, useState } from 'react'
+import { EXPORT_DENIED } from '@/lib/terms/access'
 import useSWR from 'swr'
 import { ClipboardCheck, FileArchive, FileSpreadsheet, RefreshCw, Trash2 } from 'lucide-react'
 import NbButton from '@/components/ui/nb/NbButton'
@@ -42,9 +43,11 @@ const getId = (r: ReceiptRow) => r.id
 interface ReceiptsClientProps {
   /** 서버 컴포넌트가 canWrite('/expense') 로 읽어 넘긴다. 화면은 단추만 끄고, 막는 것은 창구다 */
   canWrite: boolean
+  /** 서버 컴포넌트가 canExport('/expense') 로 읽어 넘긴다. 없으면 받기 단추를 끈다 */
+  canExport: boolean
 }
 
-export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
+export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientProps) {
   const { query, set } = useListQuery(LIST_DEFAULTS, { persistKey: '/expense/receipts' })
   const { data, error, isLoading, mutate } = useSWR<{ items: ReceiptRow[] }>(RECEIPTS_URL, fetcher)
   const { ask, dialog } = useAskDialog()
@@ -156,9 +159,11 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
     if (canWrite) setEditingId((cur) => (cur === r.id ? null : r.id))
   }
   const readOnlyTitle = canWrite ? undefined : EXPENSE_LIST.readOnlyNote
+  const exportTitle = canExport ? undefined : EXPORT_DENIED
 
   const columns = receiptColumns({
     canWrite,
+    canExport,
     onEdit: toggleEditing,
     onDelete: (r) => void removeRow(r),
     onDownload: (r, kind) => void runDownload(() => downloadSettlement(r.settlementId, kind, EXPENSE_LIST.downloadFail)),
@@ -201,11 +206,11 @@ export default function ReceiptsClient({ canWrite }: ReceiptsClientProps) {
               <NbButton variant="secondary" type="button" disabled={!canWrite} onClick={() => setReview(chosenRows)} title={readOnlyTitle ?? EXPENSE_LIST.reviewSelectedHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.reviewSelected}
               </NbButton>
-              <NbButton variant="secondary" type="button" disabled={downloading}
+              <NbButton variant="secondary" type="button" disabled={downloading || !canExport} title={exportTitle}
                 onClick={() => downloadChosen('excel')}>
                 <FileSpreadsheet size={15} /> {EXPENSE_LIST.excelSelected}
               </NbButton>
-              <NbButton variant="secondary" type="button" disabled={downloading}
+              <NbButton variant="secondary" type="button" disabled={downloading || !canExport} title={exportTitle}
                 onClick={() => downloadChosen('zip')}>
                 <FileArchive size={15} /> {EXPENSE_LIST.zipSelected}
               </NbButton>
