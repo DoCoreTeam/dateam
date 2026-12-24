@@ -99,4 +99,25 @@ export const EXPENSE_OCR_MODEL_TERMS = {
   saveFailed: '저장하지 못했습니다',
   invalidName: '모델 이름은 영문, 숫자와 . - _ / : 만 100자까지 쓸 수 있습니다',
   notOcrModel: '영수증 판독에 쓸 수 없는 모델입니다. 글과 이미지를 읽는 Gemini 모델을 골라 주세요',
+  /** 저장 전 확인 호출에서 이 키로 그 모델이 없다고 답했을 때 (404 400 403) */
+  unreachable: (status: number | null): string =>
+    `이 모델은 지금 키로 부를 수 없습니다${status ? `(${status})` : ''}. 다른 모델을 골라 주세요`,
+  /** 저장은 했지만 확인 호출이 한도, 과부하, 시간 초과에 걸렸을 때 */
+  savedButBusy: '저장했습니다. 이 모델은 지금 바빠서 확인하지 못했습니다. 판독이 느리면 다른 모델을 골라 주세요',
+  /** 저장은 했지만 확인 호출을 못 했을 때 (키 없음, 알 수 없는 응답) */
+  savedUnchecked: '저장했습니다. 지금 키로 이 모델을 확인하지 못했습니다. 위 Gemini 카드의 키를 확인해 주세요',
+  /** 확인 호출에서 키가 거부됐을 때 (모델 탓이 아니다) */
+  keyRejected: 'Gemini 키가 거부됐습니다. 위 Gemini 카드에서 키를 확인해 주세요',
+  /** 저장은 했지만 확인 호출에서 키가 거부됐을 때 */
+  savedKeyRejected: '저장했습니다. 다만 Gemini 키가 거부됐습니다. 위 Gemini 카드에서 키를 확인해 주세요',
+  /** 카드가 판독 모델을 확인하는 동안 */
+  checking: '판독 모델을 지금 키로 부를 수 있는지 확인하는 중입니다',
+  /** 바쁘거나 한도에 걸려 확인을 못 했을 때 */
+  checkUnavailable: '지금은 판독 모델을 확인하지 못했습니다. 잠시 뒤 다시 열어 주세요',
+  /** 설정 페이지가 저장된 판독 모델을 못 부른다고 확인했을 때 */
+  savedModelDown: (model: string, serving: string): string =>
+    `저장된 모델 ${model} 를 부를 수 없어 지금은 ${serving} 로 판독합니다. 「공통 모델 따름」을 누르거나 다른 모델을 다시 골라 주세요`,
+  /** 따로 고른 모델이 없고 공통 모델을 못 부를 때 */
+  commonModelDown: (model: string, serving: string): string =>
+    `공통 모델 ${model} 를 부를 수 없어 지금은 ${serving} 로 판독합니다. 위에서 다른 모델을 골라 주세요`,
 } as const

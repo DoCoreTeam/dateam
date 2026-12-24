@@ -37,10 +37,19 @@ import { getProvider } from '@/lib/ai-chat/registry'
 import { getProviderErrorDetail } from '@/lib/ai-chat/probe-result'
 import { EXPENSE_OCR_MODEL_META, isValidModelName, isOcrCapableModel } from '@/lib/expense/ocr-model'
 import { EXPENSE_OCR_MODEL_TERMS } from '@/lib/terms/expense'
+import { checkOcrModelWithStoredKey, readOcrModelHealth } from '@/lib/expense/ocr-model-health'
+import type { OcrModelHealth } from '@/lib/expense/ocr-model'
 
 // 회의 녹음 전사 설정 — 키가 아니라 전사 갈래의 값이라 공급자 창구와 따로 둔다
 // (키 자체는 Groq 공급자 키를 그대로 쓴다)
 const TRANSCRIPTION_MODEL_META = 'stt_model'
+
+// 원장에 남길 본인 id. requireAdmin 을 지난 뒤에만 부른다
+async function currentUserId(): Promise<string | null> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  return user?.id ?? null
+}
 
 async function requireAdmin() {
   const supabase = await createClient()
@@ -597,9 +606,13 @@ export async function saveTranscriptionModel(model: string): Promise<{ ok: boole
 
 /**
  * 영수증 판독 모델을 저장한다. 비우면 칸을 지워 공통 Gemini 모델을 따른다.
- * 관리자만 지난다, 값은 모델 이름 형식만 받는다 (ocr-model.ts isValidModelName). 키는 읽지 않는다.
+ * 관리자만 지난다, 값은 모델 이름 형식만 받는다 (ocr-model.ts isValidModelName).
+ * 저장 전에 판독이 쓰는 키로 그 모델을 한 번 불러 본다 (8초 상한): 그 키로 없는 모델(404 400 403)이면 거절,
+ * 바쁨(429 503 시간 초과 예산 거절)이나 키 거부면 경고와 함께 저장. 키와 응답 본문은 돌려주지 않는다.
  */
-export async function saveExpenseOcrModel(model: string): Promise<{ ok: boolean; error?: string }> {
+export async function saveExpenseOcrModel(
+  model: string,
+): Promise<{ ok: boolean; error?: string; warning?: string; health?: OcrModelHealth }> {
   const client = await requireAdmin()
   if (!client) return { ok: false, error: '관리자 권한이 필요합니다' }
 
@@ -607,6 +620,16 @@ export async function saveExpenseOcrModel(model: string): Promise<{ ok: boolean;
   const name = model.trim()
   if (name && !isValidModelName(name)) return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.invalidName }
   if (name && !isOcrCapableModel(name)) return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.notOcrModel }
+
+  let warning: string | undefined
+  const actorId = await currentUserId()
+  if (name) {
+    const check = await checkOcrModelWithStoredKey(name, { fresh: true, actorId })
+    if (check.state === 'gone') return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.unreachable(check.status) }
+    if (check.state === 'busy') warning = EXPENSE_OCR_MODEL_TERMS.savedButBusy
+    if (check.state === 'unchecked') warning = EXPENSE_OCR_MODEL_TERMS.savedUnchecked
+    if (check.state === 'keyRejected') warning = EXPENSE_OCR_MODEL_TERMS.savedKeyRejected
+  }
 
   const meta = await getMetaValue(client)
   const next = { ...meta }
@@ -616,10 +639,22 @@ export async function saveExpenseOcrModel(model: string): Promise<{ ok: boolean;
   const { error } = await setMetaValue(client, next)
   if (error) return { ok: false, error: '저장 중 오류가 발생했습니다' }
 
+  // 저장 확인 결과를 공유 기록에 갈아 끼우고 카드에 바로 돌려준다 (방금 확인한 기억을 써서 다시 부르지 않는다)
+  const health = await readOcrModelHealth(next, { actorId, fresh: true })
   revalidatePath('/admin/settings')
-  return { ok: true }
+  return warning ? { ok: true, warning, health } : { ok: true, health }
 }
 
+/**
+ * 영수증 판독 모델을 지금 키로 부를 수 있는지 확인한다. 설정 카드가 열릴 때 부른다 (페이지 렌더를 묶지 않게).
+ * 결과는 5분 동안 인스턴스 사이에 나눠 쓴다 (lib/expense/ocr.ts readOcrModelHealth). 관리자만 지난다.
+ */
+export async function checkExpenseOcrModel(): Promise<{ ok: boolean; error?: string; health?: OcrModelHealth }> {
+  const client = await requireAdmin()
+  if (!client) return { ok: false, error: '관리자 권한이 필요합니다' }
+  const meta = await getMetaValue(client)
+  return { ok: true, health: await readOcrModelHealth(meta, { actorId: await currentUserId() }) }
+}
 /**
  * 폴백 순서를 저장한다. 앞에 있는 공급자부터 시도한다.
  *

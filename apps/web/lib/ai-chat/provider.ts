@@ -113,5 +113,5 @@ export interface ChatProvider {
   describeModels?(apiKey: string): Promise<ListedModelFacts[]>
   // 옵셔널 — listModels가 노출해도 현재 키/요금제로 실제 전송 불가한 모델(404 삭제·429 할당량0)을
   // 걸러내기 위한 실사용 프로브. 미구현 프로바이더는 refreshModelCatalog가 스킵(기존 동작 유지).
-  probeModel?(apiKey: string, model: string): Promise<ProbeModelResult>
+  probeModel?(apiKey: string, model: string, signal?: AbortSignal): Promise<ProbeModelResult>
 }

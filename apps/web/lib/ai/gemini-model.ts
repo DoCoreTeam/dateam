@@ -11,6 +11,16 @@
 // 안 되고 **체인 + 재시도**가 필요하다 — 실제 호출은 lib/ai/gemini-call.ts가 한다.
 
 /** 설정이 없거나 못 쓸 때 쓰는 기본 모델. 실호출로 JSON 모드 동작을 확인한 모델만 올린다. */
+/** 모델 이름 최대 길이 */
+export const MODEL_NAME_MAX_LENGTH = 100
+
+const MODEL_NAME_PATTERN = new RegExp(`^[A-Za-z0-9._/:-]{1,${MODEL_NAME_MAX_LENGTH}}$`)
+
+/** 모델 이름 형식만 본다: 영숫자와 . - _ / : 만, 1~100자 (판독 설정의 isValidModelName 과 같은 규칙) */
+export function isWellFormedModelName(name: string): boolean {
+  return MODEL_NAME_PATTERN.test(name)
+}
+
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.6-flash'
 
 /**
@@ -59,14 +69,16 @@ export function supportsJsonMode(model: string | null | undefined): boolean {
  */
 export function resolveGeminiModelChain(
   configured: string | null | undefined,
-  opts: { requireJson?: boolean } = {}
+  opts: { requireJson?: boolean; fallbacks?: readonly string[] } = {}
 ): string[] {
   const requireJson = opts.requireJson ?? true
+  // 예비 사슬은 기능이 따로 줄 수 있다(영수증 판독은 빠른 lite 를 앞에 둔다, lib/expense/ocr-model.ts)
+  const fallbacks = opts.fallbacks ?? GEMINI_MODEL_FALLBACKS
   const picked = (configured ?? '').trim()
   const chain: string[] = []
 
   if (picked && (!requireJson || supportsJsonMode(picked))) chain.push(picked)
-  for (const m of GEMINI_MODEL_FALLBACKS) {
+  for (const m of fallbacks) {
     if (!requireJson || supportsJsonMode(m)) chain.push(m)
   }
   // Array.from — 이 저장소의 tsconfig target에서는 Set 스프레드가 downlevelIteration을 요구한다.

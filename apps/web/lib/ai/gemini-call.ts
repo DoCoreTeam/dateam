@@ -14,6 +14,7 @@
 import {
   DEFAULT_GEMINI_MODEL,
   describeModelIssue,
+  isWellFormedModelName,
   resolveGeminiModelChain,
 } from './gemini-model.ts'
 import { JsonRecoverError, recoverJson } from './json-recover.ts'
@@ -196,6 +197,11 @@ export interface CallGeminiJsonOptions {
    * 지금은 영수증 판독(lib/expense/ocr.ts)만 켠다.
    */
   waitOnMinuteQuota?: boolean
+  /**
+   * 설정 모델 뒤에 붙일 예비 모델 목록. 안 주면 공통 예비(GEMINI_MODEL_FALLBACKS)다.
+   * 지금은 영수증 판독만 준다 (빠른 lite 를 앞에 둔다, lib/expense/ocr-model.ts)
+   */
+  fallbackModels?: readonly string[]
 }
 
 /** `callGeminiText` 전용 옵션. JSON 형식을 요구할지 호출부가 정한다. */
@@ -219,6 +225,8 @@ interface RawCallOutcome {
   blockReason?: string
   /** model-dead 일 때 모델 자체가 없거나 이 용도를 지원하지 않는다고 확인됐나 (요청 쪽 400 이 아니다) */
   modelGone?: boolean
+  /** model-dead 일 때 응답이 모델 이름 자체가 틀렸다고 했나 (키를 바꿔도 같다) */
+  nameInvalid?: boolean
   /** 서버가 HTTP 오류 상태로 답했을 때 그 값. 빈 응답이나 네트워크 오류는 없다 */
   httpStatus?: number
 }
@@ -359,6 +367,14 @@ async function resolveKeys(apiKey: string, given: GeminiKeyPool | undefined): Pr
 }
 
 /**
+ * 호출이 키를 쓰는 순서 그대로 (부르는 쪽이 준 키가 맨 앞, 그다음 표의 순서). 모델 확인 호출이 실제 호출과
+ * 같은 키 순서로 묻게 내준다 (lib/expense/ocr-model-health.ts). 키 본문이 든다, 서버 안에서만 쓴다
+ */
+export async function geminiCallKeyOrder(apiKey: string): Promise<KeyPoolEntry[]> {
+  return (await resolveKeys(apiKey, undefined)).entries
+}
+
+/**
  * 한도 차단 기억 — 사슬 전체가 429로 끝나면 그 사실을 잠시 기억한다.
  *
  * 왜 필요한가: 무료 티어 한도는 **프로젝트 단위**라 모델을 바꿔도 같이 막힌다.
@@ -409,7 +425,29 @@ export const MODEL_SERVER_FAIL_MIN_PRINCIPALS = 2
 
 /** 이 모델을 지금부터 정해진 시간 동안 사슬에서 뺀다. 사유는 건너뛸 때 attempts 에 보인다 */
 export function markModelDead(model: string, reason: string, now: number = Date.now()): void {
-  modelRest.set(model, { until: now + MODEL_DEAD_COOLDOWN_MS, reason })
+  rememberBounded(modelRest, model, { until: now + MODEL_DEAD_COOLDOWN_MS, reason })
+}
+
+/**
+ * 모델 쉬는 기억의 상한. 모델 이름은 관리자 설정이나 부르는 쪽에서 오므로 이름 수만큼 기억이 자랄 수 있다.
+ * 넘치면 가장 오래 넣은 것부터 버린다 (버려진 모델은 다음 호출이 한 번 더 확인할 뿐이다)
+ */
+export const MODEL_REST_MAX = 256
+
+/** 상한이 있는 기억에 넣는다. 넘치면 가장 먼저 넣은 것부터 버린다 */
+export function rememberBounded<V>(map: Map<string, V>, key: string, value: V, max: number = MODEL_REST_MAX): void {
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > max) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+/** 시험용: 기억 크기 */
+export function modelRestSizes(): { model: number; modelKey: number } {
+  return { model: modelRest.size, modelKey: modelKeyRest.size }
 }
 
 /**
@@ -442,10 +480,11 @@ export function noteModelServerFailure(
   return true
 }
 
-/** 답했다 = 살아 있다. 쉬는 기억과 연속 실패 수를 지운다 */
-function reviveModel(model: string): void {
+/** 답했다 = 살아 있다. 쉬는 기억과 연속 실패 수를 지운다 (답한 키의 모델 없음 기억도) */
+function reviveModel(model: string, keyId?: string): void {
   modelRest.delete(model)
   serverFailStreak.delete(model)
+  if (keyId !== undefined) modelKeyRest.delete(modelKeyId(model, keyId))
 }
 
 /** 지금 이 모델을 건너뛰는 중이면 그 사유, 아니면 null. 시간이 지났으면 기억을 지운다 */
@@ -475,6 +514,55 @@ export function liveModelChain(
 export function resetModelDeath(): void {
   modelRest.clear()
   serverFailStreak.clear()
+  modelKeyRest.clear()
+}
+
+/*
+  **(모델, 키) 단위 모델 없음 기억.** 실측 2026-12-24: gemini-2.5-flash 가 유료키와 ai team 키로는 200,
+  기본과 pickup ai 키로는 404 「no longer available to new users」였다. 404 는 모델이 아니라 그 키(프로젝트)의 사정이다.
+  예전에는 첫 키의 404 로 모델을 통째로 10분 뺐고, 관리자가 고른 모델이 되는 키가 있는데도 예비 모델로 돌았다.
+  그래서 404 를 받으면 그 (모델, 키)만 기억하고 같은 모델을 그 모델이 있는 다음 키로 한 번 더 부른다.
+  모든 키에서 없을 때만 모델을 통째로 뺀다 (키가 하나면 예전과 똑같다)
+*/
+const modelKeyRest = new Map<string, number>()
+const modelKeyId = (model: string, keyId: string): string => `${model}\u0000${keyId}`
+
+/** 이 모델이 이 키로는 없다고 기억한다 (MODEL_DEAD_COOLDOWN_MS 동안) */
+export function markModelDeadForKey(model: string, keyId: string, now: number = Date.now()): void {
+  rememberBounded(modelKeyRest, modelKeyId(model, keyId), now + MODEL_DEAD_COOLDOWN_MS)
+}
+
+/** 이 키로는 이 모델이 없다고 기억 중인가 */
+export function isModelDeadForKey(model: string, keyId: string, now: number = Date.now()): boolean {
+  const k = modelKeyId(model, keyId)
+  const until = modelKeyRest.get(k)
+  if (until === undefined) return false
+  if (now < until) return true
+  modelKeyRest.delete(k)
+  return false
+}
+
+/** 모델 이름 자체가 틀렸다는 응답 (키를 바꿔도 같다) */
+const INVALID_MODEL_NAME_RE = /invalid (?:model|resource) name|malformed|unexpected model name format/i
+
+/**
+ * 모델 없음(404)에서 같은 모델을 다음 키로 옮길까.
+ * 이름 형식이 틀렸거나 응답이 이름이 틀렸다고 하면 안 옮긴다, 그리고 한 모델당 (키 수 - 1) 번까지만 옮긴다
+ */
+export function shouldRotateOnGone(model: string, nameInvalid: boolean, rotations: number, keyCount: number): boolean {
+  if (!isWellFormedModelName(model) || nameInvalid) return false
+  return rotations < keyCount - 1
+}
+
+/** 응답 문구가 모델 이름 자체가 틀렸다고 하나 */
+export function isInvalidModelNameMessage(message: string): boolean {
+  return INVALID_MODEL_NAME_RE.test(message)
+}
+
+/** from 부터 그 모델이 없다고 기억되지 않은 첫 키의 자리, 없으면 -1 */
+export function nextKeyForModel(entries: readonly { id: string }[], model: string, from: number, now: number = Date.now()): number {
+  for (let i = from; i < entries.length; i++) if (!isModelDeadForKey(model, entries[i].id, now)) return i
+  return -1
 }
 
 /** 시험이 원장을 엿본다. 운영 경로에서는 부르지 않는다 */
@@ -616,7 +704,11 @@ async function callOnce(
   }
   // 모델이 없거나 이 용도로 못 쓴다 → 이 모델은 버리고 다음 모델로.
   if (res.status === 404) {
-    return { kind: 'model-dead', modelGone: true, detail: `${model}: 사용 불가(HTTP ${res.status})` }
+    const message = (await readErrorBody(res)).error?.message ?? ''
+    return {
+      kind: 'model-dead', modelGone: true, nameInvalid: isInvalidModelNameMessage(message),
+      detail: `${model}: 사용 불가(HTTP ${res.status})`,
+    }
   }
   if (res.status === 429) {
     const quota = readQuotaInfo(await readErrorBody(res))
@@ -858,6 +950,7 @@ async function runGeminiChainInner(
     onDelta,
     onAttempt,
     waitOnMinuteQuota = false,
+    fallbackModels,
   } = opts
 
   if (!apiKey) {
@@ -874,7 +967,7 @@ async function runGeminiChainInner(
     : { maxOutputTokens: givenMaxOutput ?? GEMINI_MAX_OUTPUT_TOKENS, thinkingConfig: NO_THINKING }
   const maxOutputTokens = generation.maxOutputTokens
 
-  const live = liveModelChain(resolveGeminiModelChain(configured, { requireJson: cfg.json }))
+  const live = liveModelChain(resolveGeminiModelChain(configured, { requireJson: cfg.json, fallbacks: fallbackModels }))
   const chain = live.chain
   const modelIssue = describeModelIssue(configured)
   const attempts: string[] = live.skipped.map((s) => `${s.model}: 쉬는 중(${s.reason})`)
@@ -935,6 +1028,22 @@ async function runGeminiChainInner(
   for (const model of skipGemini ? [] : chain) {
     /** 이 모델이 생각을 끌 수 없다고 해서 켜고 부르는 중인가 */
     let thinkingForced = false
+    /*
+      모델 없음 때문에 이 모델만 다른 키로 옮겼으면, 다음 모델은 옮기기 전 키로 돌아간다 (-1 은 안 옮김).
+      다른 모델은 그 키에 있을 수 있고, 무료 키를 먼저 쓰는 순서를 지킨다
+    */
+    let restoreKeyIdx = -1
+    /** 모델 없음으로 이 모델을 다른 키로 옮긴 횟수. 키 수 안에서 한 바퀴만 돈다 */
+    let goneRotations = 0
+    const liveIdx = nextKeyForModel(pool.entries, model, keyIdx)
+    if (liveIdx === -1) {
+      attempts.push(`${model}: 남은 키에서 모두 없음(기억)`)
+      continue
+    }
+    if (liveIdx !== keyIdx) {
+      restoreKeyIdx = keyIdx
+      keyIdx = liveIdx
+    }
     for (let attempt = 0; attempt <= MAX_RETRIES_PER_MODEL; attempt++) {
       if (Date.now() >= deadline) {
         // 예산이 끝났다고 무조건 「시간 초과」라고 하지 않는다 — 그때까지 계속 한도였다면
@@ -993,7 +1102,24 @@ async function runGeminiChainInner(
 
       if (out.kind === 'model-dead') {
         // 모델이 없다고 확인된 것만 기억한다. 요청 쪽 400 은 이번 호출에서만 다음 모델로 간다
-        if (out.modelGone) markModelDead(model, out.detail)
+        if (out.modelGone) {
+          markModelDeadForKey(model, currentKey().id)
+          // 그 모델이 있는 다음 키로 같은 모델을 한 번 더 (사용자가 고른 모델을 존중한다).
+          // 이름 자체가 틀린 모델은 어느 키로도 없으므로 돌지 않는다. 한 모델당 키 수 안에서 한 바퀴만
+          const next = shouldRotateOnGone(model, out.nameInvalid === true, goneRotations, pool.entries.length)
+            ? nextKeyForModel(pool.entries, model, keyIdx + 1)
+            : -1
+          if (next !== -1) {
+            goneRotations += 1
+            attempts.push(`Gemini: 키 '${currentKey().label}' 에는 ${model} 이 없음, '${pool.entries[next].label}' 로 같은 모델`)
+            if (restoreKeyIdx === -1) restoreKeyIdx = keyIdx
+            keyIdx = next
+            attempt -= 1
+            continue
+          }
+          // 모든 키에서 없을 때만 모델을 통째로 뺀다
+          if (nextKeyForModel(pool.entries, model, 0) === -1) markModelDead(model, out.detail)
+        }
         console.warn(`[${feature}] 모델 폴백: ${out.detail}`)
         break // 재시도 무의미 — 다음 모델로
       }
@@ -1066,7 +1192,7 @@ async function runGeminiChainInner(
       try {
         const value = cfg.accept ? cfg.accept(text) : text
         quotaBlockedUntil = 0   // Gemini 가 답했다 = 한도가 풀렸다
-        reviveModel(model)   // 답했다 = 살아 있다
+        reviveModel(model, currentKey().id)   // 답했다 = 살아 있다
         await recordKey('ok')   // 이 키가 살아 있다 = 쉬는 시간과 연속 실패 기억을 지운다
         const usedFallback = model !== (configured ?? '').trim()
         return {
@@ -1088,6 +1214,7 @@ async function runGeminiChainInner(
         break // 다음 모델로
       }
     }
+    if (restoreKeyIdx !== -1) keyIdx = restoreKeyIdx
   }
 
   // ── 여기까지 왔다 = Gemini 사슬의 **모든 모델이 실패**했다.

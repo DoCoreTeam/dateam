@@ -16,7 +16,10 @@ import 'server-only'
 import { getProvider } from './registry'
 import { resolveProviderKey, messageFor } from '../ai/provider-key-source'
 import { mergeModelCatalogEntry, isChatModel, type ModelCapabilities } from './model-catalog'
-import { probeModelIdsAcrossKeys } from './probe-models'
+import { probeModelIdsAcrossKeys, type ProbeBudget } from './probe-models'
+import { beginGuardedCall } from '../ai/guarded-call'
+import { serverAiLedger } from '../ai/ledger'
+import { BudgetDeniedError } from '../ai/budget'
 import type { ListedModelFacts } from './provider'
 import { isAvailabilitySchemaMissing } from './model-availability'
 import type { AiProviderId } from '../ai/provider-catalog'
@@ -27,6 +30,29 @@ import type { AiChatProviderId } from '@/types/database'
 export type AdminClient = any
 
 type ModelCatalogItemAvailability = 'available' | 'limited' | 'unavailable' | 'unknown'
+
+/** 모델 상태 확인 호출이 원장과 예산에 적히는 이름 */
+const PROBE_SURFACE = 'admin/model-probe'
+
+/**
+ * 프로브 하나하나도 판독이나 대화와 같은 공통 관문(예산 예약, 분당 한도, 원장 한 줄)을 지난다.
+ * 예산에 걸리거나 관문이 기록을 못 하면 그 프로브는 보내지 않고, 그 모델은 예전 값을 지킨다
+ */
+function probeBudget(provider: AiProviderId, actorId: string | null): ProbeBudget {
+  return {
+    async begin(modelId) {
+      try {
+        const gate = await beginGuardedCall('hi', {
+          surface: PROBE_SURFACE, purpose: '모델 상태 확인', actorId, providerId: provider, modelName: modelId,
+        }, serverAiLedger())
+        return { done: (ok, error) => gate.done({ ok, error: error ?? null }) }
+      } catch (e) {
+        if (!(e instanceof BudgetDeniedError)) console.error('[ai] 모델 상태 확인 관문 실패', e instanceof Error ? e.message : e)
+        return null
+      }
+    },
+  }
+}
 
 export interface ModelAvailabilitySnapshot {
   modelId: string
@@ -43,6 +69,8 @@ export interface RefreshOptions {
    * 기본은 확인한다(관리자 화면의 지금 동작). 고르기용으로 목록만 받을 때는 끈다
    */
   probe?: boolean
+  /** 확인 호출을 누른 사람 (원장의 주인). 관리자 창구가 확인된 본인 id 를 넘긴다 */
+  actorId?: string | null
 }
 
 export interface RefreshResult {
@@ -149,7 +177,7 @@ export async function refreshCatalogFor(
     무료 키 하나로 훑은 결과가 한 달간 굳어 젬민 32개 중 4개만 쓸 수 있었다).
   */
   const probeMap = wantProbe
-    ? await probeModelIdsAcrossKeys(provider, config.apiKey, getProvider(provider as AiChatProviderId), staleModelIds)
+    ? await probeModelIdsAcrossKeys(provider, config.apiKey, getProvider(provider as AiChatProviderId), staleModelIds, undefined, undefined, { budget: probeBudget(provider, options?.actorId ?? null) })
     : new Map<string, { usable: boolean; availability?: ModelCatalogItemAvailability; reason?: string | null }>()
 
   const upsertRows = modelIds.map((modelId) => {

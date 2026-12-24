@@ -199,7 +199,7 @@ async function listModels(apiKey: string): Promise<string[]> {
 /** 실사용 프로브: 최소 페이로드로 generateContent(비스트리밍) 1회 호출.
  *  200 = usable. 404/400(모델없음·미지원)·429(limit: 0, 요금제 할당량 0) = usable:false(근본 미사용).
  *  그 외(일시 429·5xx·네트워크 오류)는 usable:true — 일시 장애로 모델을 벌하지 않는다. */
-async function probeModel(apiKey: string, model: string): Promise<import('../provider.ts').ProbeModelResult> {
+async function probeModel(apiKey: string, model: string, signal?: AbortSignal): Promise<import('../provider.ts').ProbeModelResult> {
   try {
     const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`
     const res = await fetch(url, {
@@ -210,6 +210,7 @@ async function probeModel(apiKey: string, model: string): Promise<import('../pro
         generationConfig: { maxOutputTokens: 16 },
       }),
       cache: 'no-store',
+      signal,
     })
     if (res.ok) return { usable: true, availability: 'available', reason: null }
     const bodyText = await res.text().catch(() => '')
@@ -217,6 +218,20 @@ async function probeModel(apiKey: string, model: string): Promise<import('../pro
   } catch {
     return { usable: true, availability: 'unknown', reason: '네트워크 오류로 상태를 확인하지 못했습니다.' }
   }
+}
+
+/**
+ * generateContent 한 번을 그대로 보낸다 (재시도, 모델 교체, 기록 없음). 모델 확인 호출 전용이다
+ * (영수증 판독 모델 저장 전 확인, lib/expense/ocr-model.ts probeOcrModel). 본문은 부르는 쪽이 정한다
+ */
+export function sendGeminiGenerate(apiKey: string, model: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+  return fetch(`${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+    signal,
+  })
 }
 
 export const geminiProvider: ChatProvider = {

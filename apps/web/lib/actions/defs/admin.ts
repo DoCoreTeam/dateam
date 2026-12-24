@@ -58,6 +58,7 @@ export const ADMIN_DEFS: ActionDef[] = [
   { op: "action app/admin/partner-tiers/actions.ts#updateTier", name: "admin.partner-tiers.update-tier", scope: "admin", cli: "admin partner-tiers update-tier" },
   { op: "action app/admin/settings/actions.ts#addProviderKeyRow", name: "admin.settings.add-provider-key-row", scope: "admin", cli: "admin settings add-provider-key-row" },
   { op: "action app/admin/settings/actions.ts#checkDbHealth", name: "admin.settings.check-db-health", scope: "admin", cli: "admin settings check-db-health" },
+  { op: "action app/admin/settings/actions.ts#checkExpenseOcrModel", name: "admin.settings.check-expense-ocr-model", scope: "admin", cli: "admin settings check-expense-ocr-model" },
   { op: "action app/admin/settings/actions.ts#checkG2bHealth", name: "admin.settings.check-g2b-health", scope: "admin", cli: "admin settings check-g2b-health" },
   { op: "action app/admin/settings/actions.ts#checkGoogleDriveHealth", name: "admin.settings.check-google-drive-health", scope: "admin", cli: "admin settings check-google-drive-health" },
   { op: "action app/admin/settings/actions.ts#checkKoraeximHealth", name: "admin.settings.check-koraexim-health", scope: "admin", cli: "admin settings check-koraexim-health" },

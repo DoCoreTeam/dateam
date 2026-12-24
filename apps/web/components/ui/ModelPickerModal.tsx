@@ -243,7 +243,7 @@ export default function ModelPickerModal({ providers, currentProvider, currentMo
             style={{
               marginBottom: 'var(--space-3)', padding: 'var(--space-2) var(--space-3)',
               background: 'var(--danger-bg)', border: 'var(--hairline) solid var(--danger-border)',
-              borderRadius: 'var(--radius)', fontSize: 'var(--fs-sm)', color: 'var(--danger)',
+              borderRadius: 'var(--radius)', fontSize: 'var(--fs-sm)', color: 'var(--danger-text)',
             }}
           >
             {error}

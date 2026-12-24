@@ -209,8 +209,7 @@ export default async function AdminSettingsPage({
       <ExpenseOcrModelSettings
         hasKey={Boolean(readProviderKey('gemini', meta))}
         savedModel={typeof meta[EXPENSE_OCR_MODEL_META] === 'string' && (meta[EXPENSE_OCR_MODEL_META] as string).trim() ? (meta[EXPENSE_OCR_MODEL_META] as string).trim() : null}
-        commonModel={pickCommonGeminiModel(meta)}
-      />
+        commonModel={pickCommonGeminiModel(meta)}      />
     ),
     YoutubeSettings: <YoutubeSettings hasKey={Boolean(ytKey)} maskedKey={ytMasked} />,
     GoogleDriveSettings: (

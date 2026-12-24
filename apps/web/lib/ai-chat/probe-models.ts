@@ -8,7 +8,51 @@ import type { AiProviderId } from '../ai/provider-catalog.ts'
 import { orderKeysForProbe } from '../ai/key-pool.ts'
 import type { KeyOutcome, KeyPoolEntry } from '../ai/key-pool.ts'
 
-const DEFAULT_CONCURRENCY = 4
+/*
+  실측 2026-12-24: 「모델 새로고침」(강제)이 160초 걸렸다. Gemini 모델 36개를 유료 키 하나로 동시 4개씩 찔러 보니
+  한 바퀴 46.7초였고 그중 lyria-4(음악 생성) 하나가 41.2초를 붙잡았다. 프로브에 시간 상한이 없어 느린 모델 하나가
+  그 바퀴를 통째로 늘렸고, 키 수만큼 바퀴가 돌면 곱해졌다.
+  그래서 프로브 하나에 시간 상한을 두고(넘으면 「확인 못 함」, 모델을 벌하지 않는다) 동시 수를 8 로 올린다.
+  키는 여전히 한 번에 하나씩 돈다 — 한도는 키(프로젝트)마다 따로라 한 키에 몰리는 수만 동시 수로 묶인다.
+*/
+const DEFAULT_CONCURRENCY = 8
+/** 프로브 하나의 시간 상한 */
+export const PROBE_TIMEOUT_MS = 8_000
+
+/**
+ * 프로브 하나를 공통 예산 관문에 묻는 자리 (부르는 쪽이 준다, model-catalog-refresh 가 beginGuardedCall 로 잇는다).
+ * null 이면 예산에 걸려 보내지 않는다. 그 모델은 결과에서 빠지고 부르는 쪽은 예전 값을 지킨다
+ */
+export interface ProbeBudget {
+  begin(modelId: string): Promise<{ done(ok: boolean, error?: string): Promise<void> } | null>
+}
+
+export interface ProbeOptions {
+  timeoutMs?: number
+  budget?: ProbeBudget
+}
+
+const TIMED_OUT: ProbeModelResult = { usable: true, availability: 'unknown', reason: '응답이 늦어 상태를 확인하지 못했습니다.' }
+
+/**
+ * 시간 상한에서 **실제 요청을 끊는다** (AbortSignal 을 어댑터의 fetch 와 SDK 에 넘긴다).
+ * 끊긴 것은 「확인 못 함」이다. 답을 버리기만 하면 요청은 계속 떠 있어 동시 수와 한도를 갉아먹는다
+ */
+async function probeWithTimeout(
+  probe: NonNullable<ChatProvider['probeModel']>, apiKey: string, modelId: string, ms: number,
+): Promise<ProbeModelResult> {
+  const ac = new AbortController()
+  const timer = setTimeout(() => ac.abort(), ms)
+  try {
+    const result = await probe(apiKey, modelId, ac.signal)
+    return ac.signal.aborted ? TIMED_OUT : result
+  } catch (e) {
+    if (ac.signal.aborted) return TIMED_OUT
+    throw e
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /** 동시성 제한 map — items를 최대 limit개씩 병렬로 fn 실행, 결과는 입력 순서 보존. */
 export async function mapWithConcurrency<T, R>(
@@ -43,8 +87,10 @@ export async function probeModelIds(
   apiKey: string,
   modelIds: string[],
   concurrency: number = DEFAULT_CONCURRENCY,
+  opts: ProbeOptions = {},
 ): Promise<Map<string, ProbeModelResult>> {
   const usableMap = new Map<string, ProbeModelResult>()
+  const timeoutMs = opts.timeoutMs ?? PROBE_TIMEOUT_MS
   if (!provider.probeModel || modelIds.length === 0) {
     for (const id of modelIds) usableMap.set(id, { usable: true, availability: 'unknown', reason: '가용 상태 확인을 지원하지 않는 공급자입니다.' })
     return usableMap
@@ -63,12 +109,21 @@ export async function probeModelIds(
       usableMap.set(modelId, accountFailure)
       return
     }
+    // 예산 관문을 먼저 묻는다. 걸리면 보내지 않고 결과에서 뺀다 (지어낸 값으로 덮지 않는다)
+    const gate = opts.budget ? await opts.budget.begin(modelId).catch(() => null) : undefined
+    if (gate === null) return
+    // 원장의 끝은 어떤 길로 나가든 한 번 적는다 (finally)
+    let outcome: { ok: boolean; error?: string } = { ok: false, error: 'probe_failed' }
     try {
-      const result = await probe(apiKey, modelId)
+      const result = await probeWithTimeout(probe, apiKey, modelId, timeoutMs)
       if (result.accountLevel) accountFailure = result
       usableMap.set(modelId, result)
+      const ok = result.availability === 'available'
+      outcome = ok ? { ok } : { ok, error: result.reason ?? undefined }
     } catch {
       usableMap.set(modelId, { usable: true, availability: 'unknown', reason: '상태 확인 요청에 실패했습니다.' })
+    } finally {
+      await gate?.done(outcome.ok, outcome.error).catch(() => {})
     }
   })
   return usableMap
@@ -117,6 +172,7 @@ export async function probeModelIdsAcrossKeys(
   modelIds: string[],
   concurrency: number = DEFAULT_CONCURRENCY,
   deps?: KeyRotationDeps,
+  opts: ProbeOptions = {},
 ): Promise<Map<string, ProbeModelResult>> {
   const best = new Map<string, ProbeModelResult>()
   if (modelIds.length === 0) return best
@@ -131,7 +187,7 @@ export async function probeModelIdsAcrossKeys(
     const left = modelIds.filter((id) => rank(best.get(id) ?? { usable: false }) < 3)
     if (left.length === 0) break
 
-    const map = await probeModelIds(provider, entry.apiKey, left, concurrency)
+    const map = await probeModelIds(provider, entry.apiKey, left, concurrency, opts)
     for (const [id, r] of map) {
       const prev = best.get(id)
       if (!prev || rank(r) > rank(prev)) best.set(id, r)

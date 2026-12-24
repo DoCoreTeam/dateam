@@ -14,7 +14,7 @@ import {
   isQuotaCooling, resetQuotaCooling, QUOTA_COOLDOWN_MS,
   MODEL_DEAD_COOLDOWN_MS, markModelDead, liveModelChain, resetModelDeath, setChainLedgerForTest,
   MODEL_SERVER_FAIL_PER_PRINCIPAL, MODEL_SERVER_FAIL_MIN_PRINCIPALS, noteModelServerFailure, modelRestReason,
-  isModelGoneMessage,
+  isModelGoneMessage, isModelDeadForKey, markModelDeadForKey, shouldRotateOnGone, isInvalidModelNameMessage, modelRestSizes, MODEL_REST_MAX,
   type GeminiKeyPool,
 } from './gemini-call.ts'
 import type { AiLedger, CallLogRow } from './guarded-call.ts'
@@ -707,5 +707,97 @@ describe('폴백 공급자까지 실패하면 그 공급자와 모델을 적는�
     assert.equal(rows.length, 1)
     assert.equal(rows[0].provider_id, 'groq')
     assert.equal(rows[0].model_name, FALLBACK_MODELS[FALLBACK_MODELS.length - 1])
+  })
+})
+
+/*
+  (모델, 키) 단위 모델 없음 (실측 2026-12-24): 같은 모델이 어떤 키로는 404, 다른 키로는 200 이었다.
+  404 는 그 키(프로젝트)의 사정이므로 같은 모델을 그 모델이 있는 다음 키로 한 번 더 부른다.
+  키가 하나면 예전과 똑같다 (위 「404 모델 없음은 기억하고」 시험이 그대로 지킨다)
+*/
+describe('모델 없음은 (모델, 키) 단위', () => {
+  const NEW_USERS = { status: 404, body: { error: { message: 'This model models/m-x is no longer available to new users.' } } }
+
+  it('★ 첫 키가 404 면 같은 모델을 다음 키로 부르고, 고른 모델로 답한다', async () => {
+    stubFetch([NEW_USERS, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('기본', 'k1'), keyEntry('유료', 'k2')] }
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.equal(r.model, 'm-x')
+    assert.equal(r.fallbackNotice, null)
+    assert.deepEqual(usedKeys(), ['k1', 'k2'])
+    assert.ok(calls.every((c) => c.url.includes('/m-x:')), '예비 모델로 가지 않았다')
+    assert.equal(modelRestReason('m-x'), null, '되는 키가 있으면 모델을 통째로 빼지 않는다')
+    assert.equal(isModelDeadForKey('m-x', '기본'), true)
+    assert.equal(isModelDeadForKey('m-x', '유료'), false)
+  })
+
+  it('★ 다음 호출은 404 를 기억한 키를 그 모델에만 건너뛴다 (헛호출 없음)', async () => {
+    markModelDeadForKey('m-x', '기본')
+    stubFetch([{ status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('기본', 'k1'), keyEntry('유료', 'k2')] }
+    await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.deepEqual(usedKeys(), ['k2'])
+  })
+
+  it('★ 모든 키에서 없으면 모델을 통째로 빼고, 다음 모델은 처음 키로 돌아간다', async () => {
+    stubFetch([NEW_USERS, NEW_USERS, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('기본', 'k1'), keyEntry('유료', 'k2')] }
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.deepEqual(usedKeys(), ['k1', 'k2', 'k1'], '무료 키를 먼저 쓰는 순서를 다음 모델에서 지킨다')
+    assert.equal(r.model, resolveGeminiModelChain('m-x')[1])
+    assert.notEqual(modelRestReason('m-x'), null)
+  })
+
+  it('한도(429)로 키를 바꾸는 동작은 그대로다', async () => {
+    stubFetch([QUOTA_429, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('기본', 'k1'), keyEntry('유료', 'k2')] }
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.equal(r.model, 'm-x')
+    assert.deepEqual(usedKeys(), ['k1', 'k2'])
+    assert.equal(isModelDeadForKey('m-x', '기본'), false, '한도는 모델 없음이 아니다')
+    resetQuotaCooling()
+  })
+
+  it('요청 쪽 400 (모델 이름 없는 문구)은 키를 바꾸지 않고 다음 모델로 간다', async () => {
+    stubFetch([{ status: 400, body: { error: { message: 'Request contains an invalid argument.' } } }, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('기본', 'k1'), keyEntry('유료', 'k2')] }
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.deepEqual(usedKeys(), ['k1', 'k1'])
+    assert.equal(r.model, resolveGeminiModelChain('m-x')[1])
+  })
+})
+
+describe('모델 없음 키 순환의 한계 (보안 리뷰 M2, M3)', () => {
+  const NEW_USERS = { status: 404, body: { error: { message: 'This model models/m-x is no longer available to new users.' } } }
+
+  it('★ 한 모델당 키 수 안에서 한 바퀴만 돈다 (키 셋이면 404 세 번 뒤 다음 모델)', async () => {
+    stubFetch([NEW_USERS, NEW_USERS, NEW_USERS, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('a', 'k1'), keyEntry('b', 'k2'), keyEntry('c', 'k3')] }
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.deepEqual(usedKeys(), ['k1', 'k2', 'k3', 'k1'])
+    assert.equal(r.model, resolveGeminiModelChain('m-x')[1])
+  })
+
+  it('★ 이름 형식이 틀린 모델이나 이름이 틀렸다는 응답은 키를 돌지 않는다', async () => {
+    assert.equal(shouldRotateOnGone('bad name!', false, 0, 3), false)
+    assert.equal(shouldRotateOnGone('m-x', true, 0, 3), false)
+    assert.equal(shouldRotateOnGone('m-x', false, 2, 3), false, '키 수 - 1 번까지만')
+    assert.equal(shouldRotateOnGone('m-x', false, 1, 3), true)
+    assert.equal(isInvalidModelNameMessage('Invalid model name: m-x'), true)
+    assert.equal(isInvalidModelNameMessage('This model is no longer available to new users.'), false)
+    stubFetch([{ status: 404, body: { error: { message: 'Invalid model name format.' } } }, { status: 200, body: okBody('{"a":1}') }])
+    const keys: GeminiKeyPool = { entries: [keyEntry('a', 'k1'), keyEntry('b', 'k2')] }
+    await callGeminiJson({ prompt: 'p', apiKey: 'k1', model: 'm-x', keys })
+    assert.deepEqual(usedKeys(), ['k1', 'k1'], '이름이 틀렸으면 다음 모델로 간다')
+  })
+
+  it('★ 기억에는 상한이 있다', () => {
+    for (let i = 0; i < MODEL_REST_MAX + 50; i++) {
+      markModelDead(`m${i}`, '시험')
+      markModelDeadForKey(`m${i}`, 'k')
+    }
+    const s = modelRestSizes()
+    assert.equal(s.model, MODEL_REST_MAX)
+    assert.equal(s.modelKey, MODEL_REST_MAX)
   })
 })

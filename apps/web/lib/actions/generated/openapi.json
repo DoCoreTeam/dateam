@@ -21496,6 +21496,79 @@
     }
    }
   },
+  "/actions/admin/settings/check-expense-ocr-model": {
+   "post": {
+    "operationId": "admin.settings.check-expense-ocr-model",
+    "summary": "영수증 판독 모델을 지금 키로 부를 수 있는지 확인한다. 설정 카드가 열릴 때 부른다 (페이지 렌더를 묶지 않게).",
+    "tags": [
+     "admin"
+    ],
+    "x-cli": "admin settings check-expense-ocr-model",
+    "x-scope": "admin",
+    "x-kind": "action",
+    "x-internal": "app/admin/settings/actions.ts#checkExpenseOcrModel",
+    "parameters": [
+     {
+      "name": "dryRun",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "enum": [
+        "1"
+       ]
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "성공, data 는 화면이 받는 값과 같음"
+     },
+     "201": {
+      "description": "만들어짐"
+     },
+     "202": {
+      "description": "이 키에 범위가 없어 승인 요청이 만들어짐"
+     },
+     "400": {
+      "description": "입력 오류"
+     },
+     "401": {
+      "description": "API 키가 없거나 유효하지 않음"
+     },
+     "403": {
+      "description": "범위 또는 권한 부족"
+     },
+     "404": {
+      "description": "없음"
+     },
+     "409": {
+      "description": "충돌, 버전이 다르거나 같은 멱등 키를 다른 요청에 씀"
+     },
+     "429": {
+      "description": "분당 요청 한도 초과: Retry-After 헤더를 확인하세요"
+     }
+    },
+    "x-query-complete": true,
+    "x-args": [],
+    "requestBody": {
+     "required": false,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "description": "서버 액션 인자, 이름으로 주거나 args 배열로 줌",
+        "properties": {
+         "args": {
+          "type": "array"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/actions/admin/settings/check-g2b-health": {
    "post": {
     "operationId": "admin.settings.check-g2b-health",
@@ -61914,5 +61987,5 @@
    }
   }
  },
- "x-spec-hash": "a67ad0612ddee079"
+ "x-spec-hash": "b3373b499462053a"
 }

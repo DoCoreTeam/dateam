@@ -113,6 +113,10 @@ export const AI_LANES: readonly AiLane[] = [
     why: 'GPU 통합입력 도우미, GpuGeminiOptions 의 actorId 가 필수라 부르는 창구가 못 빠뜨린다' },
   { file: 'lib/expense/ocr.ts', kind: 'human', surfaces: ['expense/receipt-ocr'],
     why: '영수증 정산 화면에서 사람이 영수증을 올린다, ScanReceiptInput 의 userId 가 필수라 그대로 actorId 로 넘긴다' },
+  { file: 'lib/expense/ocr-model-health.ts', kind: 'human', surfaces: ['expense/receipt-ocr-check'],
+    why: '관리자가 설정에서 판독 모델을 저장하거나 카드를 열 때 확인 호출, 관리자 액션이 확인된 본인 id 를 actorId 로 넘긴다' },
+  { file: 'lib/ai-chat/model-catalog-refresh.ts', kind: 'human', surfaces: ['admin/model-probe'],
+    why: '관리자가 모델 선택 창에서 모델 새로고침을 누를 때 모델마다 확인 호출, 관리자 창구가 확인된 본인 id 를 actorId 로 넘긴다 (트레이딩 창구는 확인 호출을 끈다)' },
 
   // ── 사람이 없는 자리. 이름이 주인을 대신한다 ────────────────────────────────
   /**

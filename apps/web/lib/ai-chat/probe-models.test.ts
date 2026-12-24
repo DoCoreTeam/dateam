@@ -21,8 +21,10 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { pickLimit } from '../ai/budget.ts'
 
-import { probeModelIdsAcrossKeys } from './probe-models.ts'
+import { probeModelIds, probeModelIdsAcrossKeys } from './probe-models.ts'
 import { classifyModelProbeFailure } from './probe-result.ts'
 import type { ChatProvider, ProbeModelResult } from './provider.ts'
 import type { KeyPoolEntry } from '../ai/key-pool.ts'
@@ -199,4 +201,105 @@ test('가용 상태를 확인할 줄 모르는 공급자는 그대로 지나간�
     entries: [entry('첫째', 'A')],
   })
   assert.equal(map.get('m1')?.availability, 'unknown')
+})
+
+
+/* ── 새로고침 시간과 예산 (실측 2026-12-24: 160초, 느린 모델 하나가 바퀴를 붙잡았다) ── */
+
+test('★ 느린 프로브 하나는 시간 상한에서 「확인 못 함」으로 끝나고 다른 모델을 붙잡지 않는다', async () => {
+  const provider = {
+    id: 'gemini', label: 'Gemini',
+    probeModel: (_k: string, m: string, signal?: AbortSignal) => (m === 'slow'
+      ? new Promise<ProbeModelResult>((_r, reject) => {
+        signal?.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')) })
+      })
+      : Promise.resolve(OK)),
+  } as unknown as ChatProvider
+  let aborted = false
+  const t = Date.now()
+  const map = await probeModelIds(provider, 'K', ['slow', 'm1', 'm2'], 2, { timeoutMs: 30 })
+  assert.ok(Date.now() - t < 1_000)
+  assert.equal(aborted, true, '시간 상한에서 실제 요청을 끊어야 한다 (답만 버리면 요청이 떠 있다)')
+  assert.equal(map.get('slow')?.availability, 'unknown')
+  assert.equal(map.get('m1')?.availability, 'available')
+})
+
+test('★ 동시 수를 넘지 않는다', async () => {
+  let live = 0
+  let peak = 0
+  const provider = {
+    id: 'gemini', label: 'Gemini',
+    async probeModel() { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 5)); live--; return OK },
+  } as unknown as ChatProvider
+  await probeModelIds(provider, 'K', Array.from({ length: 20 }, (_, i) => `m${i}`), 8)
+  assert.equal(peak, 8)
+})
+
+test('★ 프로브마다 예산 관문을 먼저 묻고, 걸린 모델은 안 부르고 결과에서 뺀다', async () => {
+  const fake = fakeProvider(() => OK)
+  const done: string[] = []
+  const budget = {
+    async begin(modelId: string) {
+      if (modelId === 'm2') return null
+      return { async done(ok: boolean) { done.push(`${modelId}:${ok}`) } }
+    },
+  }
+  const map = await probeModelIds(fake.provider, 'K', MODELS, 1, { budget })
+  assert.deepEqual(fake.calls, ['K:m1'], '예산에 걸린 m2 는 부르지 않았다')
+  assert.equal(map.has('m2'), false, '지어낸 값으로 예전 값을 덮지 않게 뺀다')
+  assert.deepEqual(done, ['m1:true'], '보낸 것은 원장에 끝을 적는다')
+})
+
+test('★ 프로브가 던져도 원장의 끝은 한 번 적힌다', async () => {
+  const provider = { id: 'gemini', label: 'Gemini', async probeModel() { throw new Error('boom') } } as unknown as ChatProvider
+  const done: string[] = []
+  const budget = { async begin(id: string) { return { async done(ok: boolean, e?: string) { done.push(`${id}:${ok}:${e}`) } } } }
+  await probeModelIds(provider, 'K', ['m1'], 1, { budget })
+  assert.deepEqual(done, ['m1:false:probe_failed'])
+})
+
+test('여러 키 훑기도 예산 관문을 넘긴다', async () => {
+  const fake = fakeProvider(() => OK)
+  let asked = 0
+  const budget = { async begin() { asked++; return { async done() {} } } }
+  await probeModelIdsAcrossKeys('openai', 'FREE', fake.provider, MODELS, 2, {
+    entries: [entry('무료', 'FREE'), entry('유료', 'PAID', true)],
+  }, { budget })
+  assert.equal(asked, 2)
+})
+
+/* ── 확인 호출의 예산 줄 (실브라우저 2026-12-24: 새로고침 확인 호출이 '*' 분당 5회에 막혀 아무것도 안 바뀌었다) ── */
+
+const BUDGET_MIG = readFileSync(new URL('../../../../supabase/migrations/341_ai_budget_probe_surfaces.sql', import.meta.url), 'utf8')
+
+/** 마이그레이션의 값 줄을 읽는다: feature, daily, per_minute */
+function budgetRows(sql: string): Map<string, { daily: number; perMinute: number }> {
+  const out = new Map<string, { daily: number; perMinute: number }>()
+  for (const m of sql.matchAll(/\(\s*'([^']+)',\s*(\d+),\s*(\d+),\s*true/g)) out.set(m[1], { daily: Number(m[2]), perMinute: Number(m[3]) })
+  return out
+}
+
+test('★ 확인 호출 두 창구가 제 예산 줄을 갖고, 코드의 창구 이름과 같다', () => {
+  const rows = budgetRows(BUDGET_MIG)
+  assert.deepEqual([...rows.keys()].sort(), ['admin/model-probe', 'expense/receipt-ocr-check'], '다른 창구의 한도는 건드리지 않는다')
+  const refresh = readFileSync(new URL('./model-catalog-refresh.ts', import.meta.url), 'utf8')
+  assert.match(refresh, /const PROBE_SURFACE = 'admin\/model-probe'/)
+  const health = readFileSync(new URL('../expense/ocr-model-health.ts', import.meta.url), 'utf8')
+  assert.match(health, /const CHECK_SURFACE = 'expense\/receipt-ocr-check'/)
+  assert.match(BUDGET_MIG, /on conflict \(feature\) do nothing/i, '사람이 조여 둔 값을 씨앗이 되돌린다')
+})
+
+test('★ 새로고침 한 번(Gemini 36개 x 키 4개, OpenAI 86개)이 분당 한도 안에서 끝나고, 게이트가 셀 수 있는 값이다', () => {
+  const probe = budgetRows(BUDGET_MIG).get('admin/model-probe')!
+  assert.ok(probe.perMinute >= 36 * 4 && probe.perMinute >= 86, `분당 ${probe.perMinute} 로는 한 번의 새로고침이 다 못 돈다`)
+  assert.ok(probe.perMinute < 200, '게이트의 분당 집계는 200 줄까지만 읽는다 (budget-gate.ts limit(200))')
+  assert.ok(probe.daily >= probe.perMinute, '하루 상한이 분당보다 작다')
+  const ocr = budgetRows(BUDGET_MIG).get('expense/receipt-ocr-check')!
+  assert.ok(ocr.perMinute >= 16, '판독 모델 확인 한 번(키 4개 x 모델 4개)이 분당 한도에 걸린다')
+})
+
+test('정확한 창구 줄이 받아 주는 줄(*)을 이긴다', () => {
+  const star = { feature: '*', dailyLimit: 100, perMinuteLimit: 5, enabled: true }
+  const own = { feature: 'admin/model-probe', dailyLimit: 1500, perMinuteLimit: 150, enabled: true }
+  assert.equal(pickLimit('admin/model-probe', [star, own])?.perMinuteLimit, 150)
 })

@@ -1023,7 +1023,7 @@ export async function refreshModelCatalog(
   if (!ctx) return { ok: false, error: '관리자 권한이 필요합니다' }
   if (!isValidProvider(provider)) return { ok: false, error: '유효하지 않은 프로바이더' }
 
-  const result = await refreshCatalogFor(ctx.admin, provider, { force: options?.force === true })
+  const result = await refreshCatalogFor(ctx.admin, provider, { force: options?.force === true, actorId: ctx.userId })
   if (result.ok) revalidatePath('/ai')
   return result
 }

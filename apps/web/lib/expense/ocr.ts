@@ -5,7 +5,7 @@ import 'server-only'
 // 같은 원본(sha256)은 사용자별 캐시에서 바로 돌려주고 AI 를 안 부른다.
 // 캐시가 없으면 teamda 공통 호출기(callGeminiJson)로 Gemini 에 원본을 그대로 넘긴다.
 //   키는 resolveProviderKey('gemini') 한 자리에서만 고른다 (판을 보는 자리, 직접 읽으면 개발 판이 운영 키를 집는다)
-//   모델은 관리자 설정의 영수증 판독 모델(META expense_ocr_model), 비었으면 공통 모델(META gemini_model) 을 따른다 (ocr-model.ts), 못 쓰는 모델이면 공통 호출기가 사슬로 대체한다
+//   모델은 관리자 설정의 영수증 판독 모델(META expense_ocr_model), 비었으면 공통 모델(META gemini_model) 을 따른다 (ocr-model.ts), 못 쓰는 모델이면 공통 호출기가 판독 전용 사슬(lite 먼저)로 대체한다
 //   PDF 는 Gemini 가 그대로 읽으므로 PNG 로 바꾸지 않는다 (DARA 는 PyMuPDF 로 렌더링했음)
 // 원본은 회사 드라이브에 두고(storage.ts) 캐시에는 파일 id 만 남긴다.
 //
@@ -24,7 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/server'
 import { callGeminiJson, GeminiCallError } from '@/lib/ai/gemini-call'
 import { DEFAULT_GEMINI_MODEL } from '@/lib/ai/gemini-model'
-import { pickExpenseOcrModel } from './ocr-model.ts'
+import { OCR_FALLBACK_MODELS, pickExpenseOcrModel } from './ocr-model.ts'
 import { messageFor, resolveProviderKey } from '@/lib/ai/provider-key-source'
 import { BudgetDeniedError } from '@/lib/ai/budget'
 import { saveReceiptImage } from './storage.ts'
@@ -196,8 +196,15 @@ function friendlyAiError(e: unknown): ExpenseUserError {
   return new ExpenseUserError('영수증을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.')
 }
 
+/**
+ * 판독 키를 고르는 한 자리. 판독 호출과 모델 확인 호출이 이것 하나로 고른다 (둘이 다른 키를 보면 확인이 거짓말한다)
+ */
+export function ocrKeyChoice(): ReturnType<typeof resolveProviderKey> {
+  return resolveProviderKey('gemini')
+}
+
 async function runOcr(input: ScanReceiptInput): Promise<ParsedReceipt> {
-  const choice = await resolveProviderKey('gemini')
+  const choice = await ocrKeyChoice()
   if (!choice.apiKey) {
     throw new ExpenseUserError(messageFor(choice) ?? 'AI 키가 없어 영수증을 읽을 수 없습니다. 관리자 설정의 AI 키를 확인해 주세요.')
   }
@@ -220,6 +227,8 @@ async function runOcr(input: ScanReceiptInput): Promise<ParsedReceipt> {
       overallTimeoutMs: OCR_OVERALL_TIMEOUT_MS,
       // 분당 한도는 기다리면 풀린다 (DARA 와 같다). 이 창구는 시간 상한이 넉넉해 켠다
       waitOnMinuteQuota: true,
+      // 설정 모델이 안 되면 빠른 lite 부터 (공통 예비 3.6-flash 등은 그 뒤)
+      fallbackModels: OCR_FALLBACK_MODELS,
     })
     raw = res.value
   } catch (e) {

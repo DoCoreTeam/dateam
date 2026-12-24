@@ -121,13 +121,13 @@ export function createOpenAiCompatibleProvider(opts: OpenAiCompatibleOptions): C
     return out.sort()
   }
 
-  async function probeModel(apiKey: string, model: string): Promise<ProbeModelResult> {
+  async function probeModel(apiKey: string, model: string, signal?: AbortSignal): Promise<ProbeModelResult> {
     try {
       await client(apiKey).chat.completions.create({
         model,
         messages: [{ role: 'user', content: 'hi' }],
         max_completion_tokens: 16,
-      })
+      }, { signal })
       return { usable: true, availability: 'available', reason: null }
     } catch (error) {
       const { status, detail, code, type } = getProviderErrorDetail(error)
