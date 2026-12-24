@@ -36,6 +36,15 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.122',
+    date: '2026-12-24',
+    title: '영수증 판독에 쓸 AI 모델을 따로 고를 수 있어요',
+    items: [
+      { kind: 'improve', emoji: '⚡', headline: '영수증 판독을 더 빠른 모델로 돌릴 수 있어요', detail: '관리자 설정의 AI 모델 탭에서 영수증 판독 모델만 따로 고를 수 있어요. 가벼운 모델을 고르면 한 장을 읽는 시간이 줄고, 다른 AI 기능은 그대로예요.' },
+      { kind: 'improve', emoji: '⌨️', headline: '영수증 판독 모델을 teamda 에서도 바꿀 수 있어요', detail: 'teamda admin settings save-expense-ocr-model 로 고르고, 빈 값을 주면 공통 모델을 따라요.', developer: true },
+    ],
+  },
+  {
     version: '0.11.119',
     date: '2026-12-24',
     title: '영수증 정산에서 받을 수 없는 파일 단추는 미리 꺼 두고 이유를 알려 드려요',
