@@ -12,10 +12,15 @@ import {
   GeminiCallError,
   callGeminiJson,
   isQuotaCooling, resetQuotaCooling, QUOTA_COOLDOWN_MS,
+  MODEL_DEAD_COOLDOWN_MS, markModelDead, liveModelChain, resetModelDeath, setChainLedgerForTest,
+  MODEL_SERVER_FAIL_PER_PRINCIPAL, MODEL_SERVER_FAIL_MIN_PRINCIPALS, noteModelServerFailure, modelRestReason,
+  isModelGoneMessage,
   type GeminiKeyPool,
 } from './gemini-call.ts'
+import type { AiLedger, CallLogRow } from './guarded-call.ts'
 import type { KeyPoolEntry, KeyOutcome } from './key-pool.ts'
-import { DEFAULT_GEMINI_MODEL } from './gemini-model.ts'
+import { DEFAULT_GEMINI_MODEL, resolveGeminiModelChain } from './gemini-model.ts'
+import { FALLBACK_MODELS } from './fallback-text.ts'
 
 type Reply = { status: number; body?: unknown }
 
@@ -47,6 +52,9 @@ function okBody(text: string, finishReason = 'STOP'): unknown {
 afterEach(() => {
   globalThis.fetch = realFetch
   calls.length = 0
+  // 죽음 기억은 모듈 상태라 시험 사이에 샌다. 앞 시험의 404 가 뒤 시험의 사슬을 바꾸면 안 된다
+  resetModelDeath()
+  setChainLedgerForTest(null)
 })
 
 describe('요청 조립', () => {
@@ -476,5 +484,228 @@ describe('키 여러 개', () => {
     const r = await callGeminiJson({ prompt: 'p', apiKey: 'k1', keys })
 
     assert.deepEqual(r.value, { a: 1 })
+  })
+})
+
+describe('원장의 모델 칸은 실제로 답한 모델이다', () => {
+  function spyCalls(): CallLogRow[] {
+    const rows: CallLogRow[] = []
+    const ledger: AiLedger = {
+      async recordCall(r) { rows.push(r) },
+      async recordTransfer() {},
+    }
+    setChainLedgerForTest(ledger)
+    return rows
+  }
+
+  it('★ 설정 모델이 404 를 내고 예비 모델이 답하면 예비 모델을 적는다', async () => {
+    const rows = spyCalls()
+    stubFetch([{ status: 404 }, { status: 200, body: okBody('{"a":1}') }])
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.equal(r.model, DEFAULT_GEMINI_MODEL)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].model_name, DEFAULT_GEMINI_MODEL, '설정 모델 이름이 적혔다')
+    assert.equal(rows[0].ok, true)
+  })
+
+  it('★ 사슬이 전부 실패하면 마지막으로 시도한 모델을 적는다', async () => {
+    const rows = spyCalls()
+    stubFetch([{ status: 404 }])
+    await assert.rejects(callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' }), GeminiCallError)
+    const chain = resolveGeminiModelChain('gemini-2.0-flash', { requireJson: true })
+    assert.ok(chain.length > 1, '사슬이 하나뿐이면 이 시험이 아무것도 못 본다')
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].ok, false)
+    assert.equal(rows[0].model_name, chain[chain.length - 1])
+  })
+})
+
+describe('모델 죽음 기억', () => {
+  it('★ model-dead 를 낸 모델은 다음 호출에서 두드리지 않는다 (설정 모델이어도)', async () => {
+    stubFetch([{ status: 404 }, { status: 200, body: okBody('{"a":1}') }, { status: 200, body: okBody('{"a":2}') }])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.equal(calls.length, 2)
+
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.equal(calls.length, 3, '죽은 모델을 또 두드렸다')
+    assert.ok(!calls[2].url.includes('gemini-2.0-flash'))
+    assert.equal(r.model, DEFAULT_GEMINI_MODEL)
+    assert.ok(r.fallbackNotice, '설정 모델을 건너뛰었으면 그 사실을 알린다')
+  })
+
+  it('★ 정해진 시간이 지나면 다시 사슬에 넣는다', () => {
+    markModelDead('a', '시험', 1_000)
+    assert.deepEqual(
+      liveModelChain(['a', 'b'], 1_000 + MODEL_DEAD_COOLDOWN_MS - 1),
+      { chain: ['b'], skipped: [{ model: 'a', reason: '시험' }] },
+    )
+    assert.deepEqual(liveModelChain(['a', 'b'], 1_000 + MODEL_DEAD_COOLDOWN_MS), { chain: ['a', 'b'], skipped: [] })
+  })
+
+  it('★ 사슬이 모두 빠지면 원래 사슬로 부른다 — 갈 곳을 없애지 않는다', () => {
+    markModelDead('a', '시험', 0)
+    markModelDead('b', '시험', 0)
+    assert.deepEqual(liveModelChain(['a', 'b'], 1), { chain: ['a', 'b'], skipped: [] })
+  })
+
+  it('죽음 기억은 분 단위다 (이름 붙인 상수)', () => {
+    assert.equal(MODEL_DEAD_COOLDOWN_MS, 10 * 60_000)
+  })
+})
+
+describe('모델 죽음 기억은 모델이 없을 때만 남긴다', () => {
+  const GONE_404 = 'models/gemini-2.0-flash is not found for API version v1beta, or is not supported for generateContent. Call ListModels to see the list of available models and their supported methods.'
+  const DEPRECATED_400 = 'models/gemini-2.0-flash has been deprecated. Consider switching to a different model, for example gemini-2.5-flash.'
+  const FIELD_DEPRECATED_400 = 'Invalid argument: generation_config.response_schema.nullable has been deprecated, use anyOf instead.'
+
+  it('모델 없음 문구는 실제 Gemini 응답과 맞고, 요청 쪽 400 문구와는 안 맞는다', () => {
+    assert.ok(isModelGoneMessage(GONE_404, 'gemini-2.0-flash'))
+    assert.ok(isModelGoneMessage(DEPRECATED_400, 'gemini-2.0-flash'))
+    // 이름이 같이 있어야 한다: 필드 폐지 안내, 다른 모델의 폐지 안내, 이름이 더 긴 다른 모델은 아니다
+    assert.ok(!isModelGoneMessage(FIELD_DEPRECATED_400, 'gemini-2.0-flash'))
+    assert.ok(!isModelGoneMessage('models/gemini-1.5-pro has been deprecated.', 'gemini-2.0-flash'))
+    assert.ok(!isModelGoneMessage('models/gemini-2.0-flash-lite has been deprecated.', 'gemini-2.0-flash'))
+    for (const m of [
+      'Invalid JSON payload received. Unknown name "responseSchema" at \'generation_config\': Cannot find field.',
+      'JSON mode is not enabled for models/gemma-3-27b-it',
+      'Request payload size exceeds the limit: 20971520 bytes.',
+      'The input token count (1200000) exceeds the maximum number of tokens allowed (1048576).',
+    ]) assert.ok(!isModelGoneMessage(m, 'gemini-2.0-flash'), m)
+  })
+
+  it('★ 일반 400 은 기억하지 않는다 — 판독 설정 모델이 다음 호출에서 다시 첫 번째로 불린다', async () => {
+    const parts = [{ text: '영수증' }, { inlineData: { mimeType: 'image/jpeg', data: 'AAAA' } }]
+    stubFetch([
+      { status: 400, body: { error: { message: 'Request payload size exceeds the limit: 20971520 bytes.' } } },
+      { status: 200, body: okBody('{"a":1}') },
+      { status: 200, body: okBody('{"a":2}') },
+    ])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', parts })
+    assert.ok(calls[1] && !calls[1].url.includes('gemini-2.0-flash'), '이번 호출에서는 다음 모델로 넘어간다')
+    assert.equal(modelRestReason('gemini-2.0-flash'), null, '요청 쪽 400 을 모델 죽음으로 기억했다')
+
+    const r = await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', parts })
+    assert.ok(calls[2].url.includes('gemini-2.0-flash'), '설정 모델을 건너뛰었다')
+    assert.equal(r.model, 'gemini-2.0-flash')
+  })
+
+  it('★ 404 모델 없음은 기억하고 attempts 에 쉬는 사유가 보인다', async () => {
+    stubFetch([
+      { status: 404, body: { error: { message: GONE_404 } } },
+      { status: 200, body: okBody('{"a":1}') },
+    ])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.match(modelRestReason('gemini-2.0-flash') ?? '', /HTTP 404/)
+
+    // 다음 호출이 사슬을 다 못 넘으면 attempts 에 「쉬는 중(사유)」가 남는다
+    stubFetch([{ status: 401 }])
+    const e = await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' }).catch((x) => x)
+    assert.ok(e instanceof GeminiCallError)
+    assert.ok(e.attempts.some((a) => /^gemini-2\.0-flash: 쉬는 중\(.*HTTP 404.*\)$/.test(a)), e.attempts.join(' | '))
+  })
+
+  it('★ 필드 폐지 400 은 기억하지 않는다 — 모델 이름이 본문에 없다', async () => {
+    stubFetch([
+      { status: 400, body: { error: { message: FIELD_DEPRECATED_400 } } },
+      { status: 200, body: okBody('{"a":1}') },
+    ])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+  })
+
+  it('★ 모델 이름이 든 지원 종료 400 은 기억한다', async () => {
+    stubFetch([
+      { status: 400, body: { error: { message: DEPRECATED_400 } } },
+      { status: 200, body: okBody('{"a":1}') },
+    ])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash' })
+    assert.notEqual(modelRestReason('gemini-2.0-flash'), null)
+  })
+
+  it('★ 빈 응답은 기억하지 않고 서버 오류 연속 수에도 안 든다', async () => {
+    const empty = { status: 200, body: { candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] } }
+    stubFetch([empty, empty, empty, { status: 200, body: okBody('{"a":1}') }])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', feature: 'f' })
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+    // 빈 응답이 창구 f 의 한 번으로 셌다면 아래 세 번으로 두 주체가 각각 2번에 닿는다
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'feature:f'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), false)
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+  })
+
+  it('★ 503 은 한 번으로 빼지 않는다 — 호출을 통째로 실패해도 기억이 없고, 창구 이름으로 센다', async () => {
+    const r503 = [{ status: 503 }, { status: 503 }, { status: 503 }, { status: 200, body: okBody('{"a":1}') }]
+    stubFetch(r503)
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', feature: 'expense/receipt' })
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+    // 그 한 번은 창구 이름으로 셌다: 같은 창구 한 번 더 + 다른 주체 두 번이면 빠진다
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'feature:expense/receipt'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), true)
+    assert.match(modelRestReason('gemini-2.0-flash') ?? '', /HTTP 503, 호출 주체 2곳이 각각 연속 2회 이상/)
+  })
+
+  it('★ A 3번 + B 1번은 안 뺀다', () => {
+    for (let i = 0; i < 3; i++) assert.equal(noteModelServerFailure('m', 503, 'actor:a', 0), false)
+    assert.equal(noteModelServerFailure('m', 503, 'actor:b', 0), false)
+    assert.equal(modelRestReason('m', 1), null, '한 주체의 반복 실패로 조건이 채워졌다')
+  })
+
+  it('★ A 2번 + B 2번은 뺀다', () => {
+    assert.equal(MODEL_SERVER_FAIL_PER_PRINCIPAL, 2)
+    assert.equal(MODEL_SERVER_FAIL_MIN_PRINCIPALS, 2)
+    assert.equal(noteModelServerFailure('m', 503, 'actor:a', 0), false)
+    assert.equal(noteModelServerFailure('m', 503, 'actor:b', 0), false)
+    assert.equal(noteModelServerFailure('m', 503, 'actor:a', 0), false)
+    assert.equal(noteModelServerFailure('m', 503, 'actor:b', 0), true)
+    assert.notEqual(modelRestReason('m', 1), null)
+  })
+
+  it('★ 어느 주체든 답하면 그 모델의 모든 연속 수가 0 으로 돌아간다', async () => {
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:a'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:a'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), false)
+    stubFetch([{ status: 200, body: okBody('{"a":1}') }])
+    await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', actorId: 'c' })
+    // 초기화가 안 됐다면 B 한 번으로 A 2 + B 2 가 된다
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:b'), false)
+    assert.equal(noteModelServerFailure('gemini-2.0-flash', 503, 'actor:a'), false)
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+  })
+
+  it('★ 한 주체의 입력만 계속 503 이면 몇 번이든 모델을 빼지 않는다', () => {
+    for (let i = 0; i < 10; i++) assert.equal(noteModelServerFailure('m', 503, 'actor:one', 0), false)
+    assert.equal(modelRestReason('m', 1), null, '한 사람의 입력이 모두의 모델을 뺐다')
+  })
+
+  it('★ 사람 id 가 없으면 창구 이름이 주체다 — 같은 창구의 실패만으로는 안 빠진다', async () => {
+    const r503 = [{ status: 503 }, { status: 503 }, { status: 503 }, { status: 200, body: okBody('{"a":1}') }]
+    for (let i = 0; i < 3; i++) {
+      stubFetch(r503)
+      await callGeminiJson({ prompt: 'p', apiKey: 'k', model: 'gemini-2.0-flash', feature: 'expense/receipt' })
+    }
+    assert.equal(modelRestReason('gemini-2.0-flash'), null)
+  })
+})
+
+describe('폴백 공급자까지 실패하면 그 공급자와 모델을 적는다', () => {
+  afterEach(() => { resetQuotaCooling() })
+
+  it('★ Gemini 전부 한도, Groq 도 실패 → 원장에 groq 와 마지막 Groq 모델', async () => {
+    resetQuotaCooling()
+    const rows: CallLogRow[] = []
+    setChainLedgerForTest({ async recordCall(r) { rows.push(r) }, async recordTransfer() {} })
+    globalThis.fetch = (async (url: string) => {
+      calls.push({ url: String(url), init: {} as RequestInit })
+      return String(url).includes('groq')
+        ? { ok: false, status: 500, json: async () => ({}) }
+        : { ok: false, status: 429, json: async () => ({}) }
+    }) as unknown as typeof fetch
+
+    await assert.rejects(callGeminiJson({ prompt: 'p', apiKey: 'k', fallbackApiKey: 'g' }), GeminiCallError)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].provider_id, 'groq')
+    assert.equal(rows[0].model_name, FALLBACK_MODELS[FALLBACK_MODELS.length - 1])
   })
 })

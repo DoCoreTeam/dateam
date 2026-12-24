@@ -26,7 +26,7 @@
 import { maskPii, unmaskPii, hasUnmaskedPii, countByKind, type PiiHit } from '@ax/ai-gateway'
 import { AI_CONTRACT_VERSION } from '@ax/ai-core'
 import type { BudgetGate } from './budget-gate.ts'
-import { BudgetDeniedError, decideBudget } from './budget.ts'
+import { BudgetDeniedError, decideBudget, BUDGET_RESERVATION_TTL_MS, type BudgetDecision } from './budget.ts'
 
 /*
   ## 예산 관문 (P0030 I08)
@@ -50,6 +50,9 @@ let gateOverride: BudgetGate | null = null
 export function setBudgetGateForTest(g: BudgetGate | null): void {
   gateOverride = g
   serverGate = null
+  // 창구를 갈아 끼우면 앞 창구로 받은 예약도 비운다 (모듈 상태는 시험 사이에 샌다)
+  reservations.clear()
+  budgetLocks.clear()
 }
 
 let serverGate: Promise<BudgetGate> | null = null
@@ -82,10 +85,16 @@ const EMPTY_USAGE = { usedToday: 0, usedLastMinute: 0, oldestInWindowIso: null }
  * 화면은 조용히 0건이 된다. 다만 전송 기록은 **안 적는다** — 나간 것이 없기 때문이다.
  * 나가지 않은 것을 나갔다고 적는 원장은 아무 기록도 없는 것보다 나쁘다.
  */
-async function askBudget(ctx: GuardedCallContext, ledger: AiLedger): Promise<void> {
-  const gate = await resolveBudgetGate()
-  const decision = await gate.check(ctx.surface)
-  if (decision.allowed) return
+/** 허락받은 호출의 몫. 원장은 `ledger` 로 적는다, 그래야 원장 줄이 예약을 함께 지운다 */
+interface BudgetSlot {
+  release: ReleaseReservation
+  ledger: AiLedger
+}
+
+async function askBudget(ctx: GuardedCallContext, ledger: AiLedger): Promise<BudgetSlot> {
+  const asked = await reserveBudgetSlot(ctx.surface)
+  const decision = asked.decision
+  if (decision.allowed) return { release: asked.release, ledger: bookedLedger(ledger, asked.reservationId) }
 
   const err = new BudgetDeniedError(decision)
   await ledger.recordCall({
@@ -97,6 +106,101 @@ async function askBudget(ctx: GuardedCallContext, ledger: AiLedger): Promise<voi
     contract_version: AI_CONTRACT_VERSION,
   })
   throw err
+}
+
+/**
+ * 보내도 되는지 묻고, 되면 **예약까지** 받아 온다. 풀 함수를 함께 준다.
+ *
+ * 먼저 DB 예약(인스턴스를 넘어 센다)을 쓰고, 그 길을 못 쓰면 원장 셈에 이 인스턴스의
+ * 메모리 예약을 더한 확인으로 떨어진다. 둘을 겹쳐 세지 않는다. DB 예약이 된 호출은
+ * 메모리 예약을 안 잡는다. 어느 길도 못 읽으면 막지 않는다 (위 resolveBudgetGate 와 같은 원칙).
+ *
+ * RFP 관문도 이것을 받아 간다. 벤더로 나가는 길마다 묻는 법이 다르면 한쪽이 샌다.
+ */
+export async function reserveBudgetSlot(
+  surface: string,
+): Promise<{ decision: BudgetDecision; release: ReleaseReservation; reservationId: string | null }> {
+  const gate = await resolveBudgetGate()
+  if (gate.reserve) {
+    const reserved = await gate.reserve(surface, new Date()).catch((e: unknown) => {
+      console.error('[ai] 예산 예약 실패', describe(e))
+      return null
+    })
+    if (reserved) {
+      const id = reserved.decision.allowed ? reserved.reservationId : null
+      /*
+        해제는 **기다려** 부른다. 서버리스는 응답을 보내면 남은 일을 멈출 수 있어서,
+        안 기다린 해제는 사라지고 그 예약이 만료까지 분당 창을 부풀린다.
+        주된 해제는 원장 줄이 들어갈 때 DB 가 같은 트랜잭션에서 한다(마이그 339). 이것은 그 뒤의 확인이다
+      */
+      const release: ReleaseReservation = id && gate.release
+        ? async () => { await gate.release!(id).catch((e: unknown) => console.error('[ai] 예약 해제 실패', describe(e))) }
+        : NO_RESERVATION
+      return { decision: reserved.decision, release, reservationId: id }
+    }
+  }
+  return await underBudgetLock(surface, async () => {
+    const at = Date.now()
+    const decision = await gate.check(surface, new Date(at), pendingReservations(surface, at))
+    return { decision, release: decision.allowed ? reserveBudget(surface, at) : NO_RESERVATION, reservationId: null }
+  })
+}
+
+/** 원장 줄에 예약 번호를 싣는다. DB 가 그 줄을 받으면서 같은 예약을 지운다 */
+function bookedLedger(ledger: AiLedger, reservationId: string | null): AiLedger {
+  if (!reservationId) return ledger
+  return {
+    recordCall: (row) => ledger.recordCall({ ...row, budget_reservation_id: reservationId }),
+    recordTransfer: (row) => ledger.recordTransfer(row),
+  }
+}
+
+/*
+  ## 예약 (같은 순간의 호출끼리 서로를 본다)
+
+  원장은 **끝난 호출**만 센다. 분당 5회인 창구에 여덟이 한꺼번에 오면 여덟 모두 원장 0건을 읽고
+  여덟 모두 나갔다. 그래서 확인을 통과한 호출을 그 자리에서 예약으로 세어 두고, 같은 창구의
+  다음 확인은 「원장 수 + 아직 안 적힌 예약 수」로 판정한다.
+
+  확인과 예약 사이에 다른 확인이 끼면 둘 다 같은 수를 읽으므로 창구마다 한 줄로 세운다.
+  예약은 원장에 호출이 적힌 뒤 풀린다 (그때부터는 원장이 센다). 끝을 못 알리고 사라진 호출이
+  창구를 영영 막지 않게 예약은 정해진 시간이 지나면 저절로 빠진다.
+  이 메모리 예약은 DB 예약(마이그 338, budget-gate.ts reserve)을 못 쓸 때의 보조다.
+  인스턴스 하나 안에서만 서로를 보므로, 인스턴스 사이는 DB 예약이 막는다.
+*/
+type ReleaseReservation = () => Promise<void>
+const NO_RESERVATION: ReleaseReservation = async () => {}
+
+/** 창구별 아직 원장에 안 적힌 예약. 값은 예약 시각 */
+const reservations = new Map<string, Set<{ at: number }>>()
+const budgetLocks = new Map<string, Promise<unknown>>()
+
+function pendingReservations(surface: string, now: number): number {
+  const set = reservations.get(surface)
+  if (!set) return 0
+  for (const r of set) if (now - r.at >= BUDGET_RESERVATION_TTL_MS) set.delete(r)
+  return set.size
+}
+
+function reserveBudget(surface: string, now: number): ReleaseReservation {
+  const entry = { at: now }
+  const set = reservations.get(surface) ?? new Set()
+  set.add(entry)
+  reservations.set(surface, set)
+  return async () => {
+    set.delete(entry)
+    if (set.size === 0 && reservations.get(surface) === set) reservations.delete(surface)
+  }
+}
+
+/** 같은 창구의 확인을 한 줄로 세운다. 앞 확인이 실패해도 뒤는 돈다 */
+function underBudgetLock<T>(surface: string, fn: () => Promise<T>): Promise<T> {
+  const prev = budgetLocks.get(surface) ?? Promise.resolve()
+  const run = prev.then(fn, fn)
+  const tail = run.catch(() => undefined)
+  budgetLocks.set(surface, tail)
+  void tail.then(() => { if (budgetLocks.get(surface) === tail) budgetLocks.delete(surface) })
+  return run
 }
 
 export type MediaKind = 'text' | 'image' | 'audio'
@@ -157,6 +261,11 @@ export interface CallLogRow {
   ok: boolean
   error: string | null
   contract_version: number
+  /**
+   * 이 호출이 쥔 예산 예약(마이그 338). 원장에 이 줄이 들어갈 때 DB 가 같은 예약을 지운다(마이그 339).
+   * 예약이 없었으면 안 싣는다
+   */
+  budget_reservation_id?: string | null
 }
 
 export interface TransferLogRow {
@@ -220,14 +329,16 @@ export async function guardedText(
   if (hasUnmaskedPii(masked.text, names)) throw new PiiNotMaskedError(ctx.surface)
 
   // 보내도 되는지 먼저 묻는다. 거절은 아래 catch 가 아니라 askBudget 이 직접 적는다
-  await askBudget(ctx, ledger)
+  const { release, ledger: booked } = await askBudget(ctx, ledger)
 
   const started = now()
+  // 원장 줄을 적은 뒤에 던지면(전송 기록 실패 같은) 실패 줄을 또 적지 않는다. 한 호출이 두 번 세어진다
+  let callRecorded = false
   try {
     const raw = await call(masked.text)
     const latencyMs = now() - started
 
-    await ledger.recordCall({
+    await booked.recordCall({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
       key_ref: ctx.keyRef ?? null,
@@ -235,6 +346,7 @@ export async function guardedText(
       cost_krw: raw.costKrw ?? null, latency_ms: latencyMs, ok: true, error: null,
       contract_version: AI_CONTRACT_VERSION,
     })
+    callRecorded = true
     await ledger.recordTransfer({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
@@ -244,15 +356,20 @@ export async function guardedText(
 
     return { ...raw, text: unmaskPii(raw.text, masked.hits) }
   } catch (e) {
-    await ledger.recordCall({
-      surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-      provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-      key_ref: ctx.keyRef ?? null,
-      input_tokens: null, output_tokens: null, cost_krw: null,
-      latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
-      contract_version: AI_CONTRACT_VERSION,
-    })
+    if (!callRecorded) {
+      await booked.recordCall({
+        surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+        provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
+        key_ref: ctx.keyRef ?? null,
+        input_tokens: null, output_tokens: null, cost_krw: null,
+        latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
+        contract_version: AI_CONTRACT_VERSION,
+      })
+    }
     throw e
+  } finally {
+    // 원장에 적힌 뒤라 이제 원장이 센다
+    await release()
   }
 }
 
@@ -270,22 +387,27 @@ export async function guardedMedia(
   now: () => number = () => Date.now(),
 ): Promise<GuardedTextResult & { maskedOnReturn: Record<string, number> }> {
   // 전송을 적기 **전에** 묻는다. 거절되면 나간 것이 없으므로 전송 기록도 없어야 한다
-  await askBudget(ctx, ledger)
+  const { release, ledger: booked } = await askBudget(ctx, ledger)
 
   const started = now()
-  await ledger.recordTransfer({
-    surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-    provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-    // 안 가렸다. 가린 척하는 원장은 아무 기록도 없는 것보다 나쁘다
-    masked_counts: {}, media_kind: ctx.media, bytes,
-    contract_version: AI_CONTRACT_VERSION,
-  })
+  try {
+    await ledger.recordTransfer({
+      surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+      provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
+      // 안 가렸다. 가린 척하는 원장은 아무 기록도 없는 것보다 나쁘다
+      masked_counts: {}, media_kind: ctx.media, bytes,
+      contract_version: AI_CONTRACT_VERSION,
+    })
+  } catch (e) {
+    await release()
+    throw e
+  }
 
   try {
     const raw = await call()
     // 소리와 그림은 나가는 쪽 가림이 안 닿는다. 답에 실려 온 것을 여기서 셈한다
     const back = maskPii(raw.text, { knownNames: ctx.knownNames })
-    await ledger.recordCall({
+    await booked.recordCall({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
       key_ref: ctx.keyRef ?? null,
@@ -297,7 +419,7 @@ export async function guardedMedia(
     // 전사에서 말한 사람 이름을 지우면 회의록이 못 읽을 것이 된다
     return { ...raw, maskedOnReturn: countByKind(back.hits) }
   } catch (e) {
-    await ledger.recordCall({
+    await booked.recordCall({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
       key_ref: ctx.keyRef ?? null,
@@ -306,6 +428,9 @@ export async function guardedMedia(
       contract_version: AI_CONTRACT_VERSION,
     })
     throw e
+  } finally {
+    // 원장에 적힌 뒤라 이제 원장이 센다
+    await release()
   }
 }
 
@@ -336,12 +461,14 @@ export async function guardedVector<T>(
   if (hasUnmaskedPii(masked.text, names)) throw new PiiNotMaskedError(ctx.surface)
 
   // 임베딩도 같은 키의 같은 한도를 쓴다. 실측 2026-09-20: 분당 110회로 한도 100 을 넘겼다
-  await askBudget(ctx, ledger)
+  const { release, ledger: booked } = await askBudget(ctx, ledger)
 
   const started = now()
+  // 원장 줄을 적은 뒤에 던지면(전송 기록 실패 같은) 실패 줄을 또 적지 않는다. 한 호출이 두 번 세어진다
+  let callRecorded = false
   try {
     const out = await call(masked.text)
-    await ledger.recordCall({
+    await booked.recordCall({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
       key_ref: ctx.keyRef ?? null,
@@ -350,6 +477,7 @@ export async function guardedVector<T>(
       error: out === null ? 'empty' : null,
       contract_version: AI_CONTRACT_VERSION,
     })
+    callRecorded = true
     await ledger.recordTransfer({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
@@ -358,15 +486,20 @@ export async function guardedVector<T>(
     })
     return out
   } catch (e) {
-    await ledger.recordCall({
-      surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-      provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-      key_ref: ctx.keyRef ?? null,
-      input_tokens: null, output_tokens: null, cost_krw: null,
-      latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
-      contract_version: AI_CONTRACT_VERSION,
-    })
+    if (!callRecorded) {
+      await booked.recordCall({
+        surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+        provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
+        key_ref: ctx.keyRef ?? null,
+        input_tokens: null, output_tokens: null, cost_krw: null,
+        latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
+        contract_version: AI_CONTRACT_VERSION,
+      })
+    }
     throw e
+  } finally {
+    // 원장에 적힌 뒤라 이제 원장이 센다
+    await release()
   }
 }
 
@@ -401,7 +534,7 @@ export async function guardedVectors<T>(
     if (hasUnmaskedPii(m.text, names)) throw new PiiNotMaskedError(ctx.surface)
   }
 
-  await askBudget(ctx, ledger)
+  const { release, ledger: booked } = await askBudget(ctx, ledger)
 
   const started = now()
   const maskedCounts = masked.reduce<Record<string, number>>((acc, m) => {
@@ -409,10 +542,12 @@ export async function guardedVectors<T>(
     return acc
   }, {})
 
+  // 원장 줄을 적은 뒤에 던지면(전송 기록 실패 같은) 실패 줄을 또 적지 않는다. 한 호출이 두 번 세어진다
+  let callRecorded = false
   try {
     const out = await call(masked.map((m) => m.text))
     const got = out.filter((o) => o !== null).length
-    await ledger.recordCall({
+    await booked.recordCall({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
       key_ref: ctx.keyRef ?? null,
@@ -422,6 +557,7 @@ export async function guardedVectors<T>(
       error: got === out.length ? null : `partial:${got}/${out.length}`,
       contract_version: AI_CONTRACT_VERSION,
     })
+    callRecorded = true
     await ledger.recordTransfer({
       surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
       provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
@@ -431,15 +567,20 @@ export async function guardedVectors<T>(
     })
     return out
   } catch (e) {
-    await ledger.recordCall({
-      surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-      provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-      key_ref: ctx.keyRef ?? null,
-      input_tokens: null, output_tokens: null, cost_krw: null,
-      latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
-      contract_version: AI_CONTRACT_VERSION,
-    })
+    if (!callRecorded) {
+      await booked.recordCall({
+        surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+        provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
+        key_ref: ctx.keyRef ?? null,
+        input_tokens: null, output_tokens: null, cost_krw: null,
+        latency_ms: now() - started, ok: false, error: describe(e).slice(0, 1000),
+        contract_version: AI_CONTRACT_VERSION,
+      })
+    }
     throw e
+  } finally {
+    // 원장에 적힌 뒤라 이제 원장이 센다
+    await release()
   }
 }
 
@@ -479,6 +620,13 @@ export interface GuardedCallHandle {
   /** 흐름이 끝났을 때 한 번 부른다. 안 부르면 호출 기록이 안 남는다 */
   done(o: {
     ok: boolean
+    /**
+     * 실제로 답한 모델(실패면 마지막으로 시도한 모델). 안 주면 시작할 때 받은 이름.
+     * 사슬은 설정 모델이 아니라 예비 모델이 답하기도 해서, 시작 때 이름만 적으면 원장이 틀린다
+     */
+    modelName?: string | null
+    /** 실제로 답한 공급자. 사슬이 다른 공급자로 내려가 답했을 때 준다 */
+    providerId?: string | null
     inputTokens?: number | null
     outputTokens?: number | null
     costKrw?: number | null
@@ -517,15 +665,20 @@ export async function beginGuardedCall(
 
   // 전송을 적기 **전에** 묻는다. 여기서 던지면 handle 이 안 나가고 done() 도 안 불리므로
   // 거절 기록은 askBudget 이 직접 적는다
-  await askBudget(ctx, ledger)
+  const { release, ledger: booked } = await askBudget(ctx, ledger)
 
-  await ledger.recordTransfer({
-    surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-    provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-    masked_counts: countByKind(masked.hits), media_kind: ctx.media ?? 'text',
-    bytes: (extraBytes ?? 0) + byteLength(masked.text),
-    contract_version: AI_CONTRACT_VERSION,
-  })
+  try {
+    await ledger.recordTransfer({
+      surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+      provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
+      masked_counts: countByKind(masked.hits), media_kind: ctx.media ?? 'text',
+      bytes: (extraBytes ?? 0) + byteLength(masked.text),
+      contract_version: AI_CONTRACT_VERSION,
+    })
+  } catch (e) {
+    await release()
+    throw e
+  }
 
   const started = now()
   let closed = false
@@ -538,15 +691,20 @@ export async function beginGuardedCall(
       // 두 번 적으면 원장이 실제보다 많아 보인다
       if (closed) return
       closed = true
-      await ledger.recordCall({
-        surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
-        provider_id: ctx.providerId ?? null, model_name: ctx.modelName ?? null,
-        key_ref: ctx.keyRef ?? null,
-        input_tokens: o.inputTokens ?? null, output_tokens: o.outputTokens ?? null,
-        cost_krw: o.costKrw ?? null, latency_ms: now() - started,
-        ok: o.ok, error: o.error ? String(o.error).slice(0, 1000) : null,
-        contract_version: AI_CONTRACT_VERSION,
-      })
+      try {
+        await booked.recordCall({
+          surface: ctx.surface, purpose: ctx.purpose, actor_id: ctx.actorId ?? null,
+          provider_id: o.providerId ?? ctx.providerId ?? null,
+          model_name: o.modelName ?? ctx.modelName ?? null,
+          key_ref: ctx.keyRef ?? null,
+          input_tokens: o.inputTokens ?? null, output_tokens: o.outputTokens ?? null,
+          cost_krw: o.costKrw ?? null, latency_ms: now() - started,
+          ok: o.ok, error: o.error ? String(o.error).slice(0, 1000) : null,
+          contract_version: AI_CONTRACT_VERSION,
+        })
+      } finally {
+        await release()
+      }
     },
   }
 }

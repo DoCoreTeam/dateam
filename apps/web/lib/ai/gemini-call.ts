@@ -19,10 +19,10 @@ import {
 import { JsonRecoverError, recoverJson } from './json-recover.ts'
 import { NO_THINKING, generationFor } from './output-limit.ts'
 import type { AiCapability } from '@ax/ai-core'
-import { beginGuardedCall } from './guarded-call.ts'
+import { beginGuardedCall, type AiLedger } from './guarded-call.ts'
 import { serverAiLedger } from './ledger.ts'
 import { serverKnownNames } from './known-names.ts'
-import { callFallbackJson } from './fallback-text.ts'
+import { callFallbackJson, FALLBACK_MODELS } from './fallback-text.ts'
 import { orderKeys, type KeyPoolEntry, type KeyOutcome } from './key-pool.ts'
 import { metaEntry } from './key-store-core.ts'
 
@@ -217,6 +217,10 @@ interface RawCallOutcome {
   retryAfterMs?: number | null
   /** blocked 일 때 공급자의 사유 코드 */
   blockReason?: string
+  /** model-dead 일 때 모델 자체가 없거나 이 용도를 지원하지 않는다고 확인됐나 (요청 쪽 400 이 아니다) */
+  modelGone?: boolean
+  /** 서버가 HTTP 오류 상태로 답했을 때 그 값. 빈 응답이나 네트워크 오류는 없다 */
+  httpStatus?: number
 }
 
 /*
@@ -229,6 +233,27 @@ interface RawCallOutcome {
 */
 const THINKING_REQUIRED_RE = /only works in thinking mode|thinking (?:can ?not|cannot) be disabled|budget 0 is invalid/i
 // unsupported mime type 은 여기 없다: 모델마다 받는 형식이 달라 예전처럼 그 모델만 버리고 다음 모델로 간다
+/*
+  모델 자체가 없거나 이 호출 방식을 지원하지 않는다는 Gemini 본문.
+  실제 응답 예: 「models/gemini-1.0-pro is not found for API version v1beta, or is not supported
+  for generateContent」, 「Gemini 1.0 Pro Vision has been deprecated on July 12, 2024」.
+  이것만 모델 죽음 기억에 남긴다. 그 밖의 400(스키마 거부, JSON 모드 미지원, 입력 과다)은 요청 쪽 문제라
+  이번 호출에서만 다음 모델로 가고 기억하지 않는다. 한 창구의 요청 탓에 다른 창구의 모델까지 빠지면 안 된다
+*/
+const MODEL_GONE_RE = /is not found for API version|is not supported for (?:generateContent|streamGenerateContent)|has been deprecated|is no longer (?:available|supported)/i
+
+/**
+ * 이 400 본문이 **부른 그 모델**이 없거나 지원이 끝났다는 뜻인가.
+ *
+ * 문구만 보면 안 된다. 「has been deprecated」는 요청 필드나 기능의 폐지 안내에도 나온다.
+ * 그래서 본문에 그 모델 이름(`models/<이름>` 또는 부른 모델 id)이 함께 있을 때만 모델 없음으로 본다.
+ * 이름 뒤에 글자가 더 붙은 다른 모델(`-lite` 등)은 같은 모델로 치지 않는다.
+ */
+export function isModelGoneMessage(message: string, model: string): boolean {
+  if (!model || !MODEL_GONE_RE.test(message)) return false
+  const id = model.replace(/^models\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^\\w.-])(?:models/)?${id}(?![\\w.-])`, 'i').test(message)
+}
 const BAD_INPUT_RE = /unable to process input (?:image|file)|provided image is not valid|image is not valid|invalid (?:image|pdf)|document has no pages|unable to process (?:the )?(?:pdf|document|file|image)|could not (?:decode|process) (?:the )?(?:image|file)/i
 
 /*
@@ -354,6 +379,108 @@ export function isQuotaCooling(now = Date.now()): boolean {
 /** 테스트에서 상태를 초기화한다(모듈 레벨 상태는 테스트 간에 샌다). */
 export function resetQuotaCooling(): void {
   quotaBlockedUntil = 0
+}
+
+/**
+ * 모델 죽음 기억 — 404 같은 「이 모델은 지금 못 쓴다」를 낸 모델을 잠시 사슬에서 뺀다.
+ *
+ * 왜 필요한가: 사슬의 예비 모델이 판독 때마다 같은 404 와 503 을 냈는데 다음 호출도 그 모델을
+ * 처음부터 다시 두드렸다. 재시도와 백오프까지 붙어 호출마다 헛걸음과 기다림이 쌓였다.
+ *
+ * 한도 차단 기억(위)과 다르다. 그쪽은 **공급자 전체**를 건너뛰고 폴백 키가 있을 때만 쓴다.
+ * 이쪽은 **모델 하나**만 빼고, 사슬에 남는 모델이 없으면 원래 사슬로 부른다 —
+ * 다 빼 버리면 기능이 갈 곳이 없어져 지금보다 나빠진다. 설정 모델도 같은 규칙을 따른다.
+ *
+ * 서버 인스턴스 하나의 메모리다. 답을 내면 그 자리에서 기억을 지운다.
+ */
+const modelRest = new Map<string, { until: number; reason: string }>()
+/** 모델별, 호출 주체별로 호출을 통째로 서버 오류(5xx)로 끝낸 연속 횟수. 어느 주체든 답하면 그 모델 것을 다 지운다 */
+const serverFailStreak = new Map<string, Map<string, number>>()
+/** 죽음 기억 유지 시간. 한도 차단 기억과 같은 크기로 둔다 */
+export const MODEL_DEAD_COOLDOWN_MS = 10 * 60_000
+/** 서버 오류(503 등)는 일시적일 수 있어 한 번에 빼지 않는다. 한 주체가 연속 이만큼 실패해야 그 주체를 센다 */
+export const MODEL_SERVER_FAIL_PER_PRINCIPAL = 2
+/**
+ * 그렇게 센 주체(사람, 없으면 창구)가 이만큼 모여야 뺀다.
+ * 한 사람의 거대 첨부 같은 특정 입력이 모든 사람의 모델을 10분 빼지 못하게 한다
+ * (한 주체가 여러 번 실패하고 다른 주체가 한 번 실패한 것으로는 안 채워진다)
+ */
+export const MODEL_SERVER_FAIL_MIN_PRINCIPALS = 2
+
+/** 이 모델을 지금부터 정해진 시간 동안 사슬에서 뺀다. 사유는 건너뛸 때 attempts 에 보인다 */
+export function markModelDead(model: string, reason: string, now: number = Date.now()): void {
+  modelRest.set(model, { until: now + MODEL_DEAD_COOLDOWN_MS, reason })
+}
+
+/**
+ * 호출 하나를 서버 오류로 통째로 실패한 사실을 주체별로 센다. 서로 다른 주체
+ * `MODEL_SERVER_FAIL_MIN_PRINCIPALS` 곳이 각각 연속 `MODEL_SERVER_FAIL_PER_PRINCIPAL` 번 이상
+ * 실패했을 때만 뺀다.
+ * 빈 응답과 차단은 여기 오지 않는다 (모델이 없는 것이 아니다)
+ *
+ * `principal` 은 부른 사람 id, 없으면 창구 이름이다.
+ */
+export function noteModelServerFailure(
+  model: string,
+  status: number,
+  principal: string,
+  now: number = Date.now(),
+): boolean {
+  const counts = new Map(serverFailStreak.get(model) ?? [])
+  counts.set(principal, (counts.get(principal) ?? 0) + 1)
+  const reached = [...counts.values()].filter((n) => n >= MODEL_SERVER_FAIL_PER_PRINCIPAL).length
+  if (reached < MODEL_SERVER_FAIL_MIN_PRINCIPALS) {
+    serverFailStreak.set(model, counts)
+    return false
+  }
+  serverFailStreak.delete(model)
+  markModelDead(
+    model,
+    `서버 오류 HTTP ${status}, 호출 주체 ${reached}곳이 각각 연속 ${MODEL_SERVER_FAIL_PER_PRINCIPAL}회 이상`,
+    now,
+  )
+  return true
+}
+
+/** 답했다 = 살아 있다. 쉬는 기억과 연속 실패 수를 지운다 */
+function reviveModel(model: string): void {
+  modelRest.delete(model)
+  serverFailStreak.delete(model)
+}
+
+/** 지금 이 모델을 건너뛰는 중이면 그 사유, 아니면 null. 시간이 지났으면 기억을 지운다 */
+export function modelRestReason(model: string, now: number = Date.now()): string | null {
+  const rest = modelRest.get(model)
+  if (!rest) return null
+  if (now < rest.until) return rest.reason
+  modelRest.delete(model)
+  return null
+}
+
+/** 사슬에서 쉬는 모델을 뺀다. 남는 것이 없으면 원래 사슬을 그대로 쓴다 */
+export function liveModelChain(
+  chain: readonly string[],
+  now: number = Date.now(),
+): { chain: string[]; skipped: { model: string; reason: string }[] } {
+  const skipped = chain.flatMap((model) => {
+    const reason = modelRestReason(model, now)
+    return reason === null ? [] : [{ model, reason }]
+  })
+  if (skipped.length === 0 || skipped.length === chain.length) return { chain: [...chain], skipped: [] }
+  const out = new Set(skipped.map((s) => s.model))
+  return { chain: chain.filter((m) => !out.has(m)), skipped }
+}
+
+/** 테스트에서 상태를 초기화한다(모듈 레벨 상태는 테스트 간에 샌다). */
+export function resetModelDeath(): void {
+  modelRest.clear()
+  serverFailStreak.clear()
+}
+
+/** 시험이 원장을 엿본다. 운영 경로에서는 부르지 않는다 */
+let chainLedgerOverride: AiLedger | null = null
+export function setChainLedgerForTest(ledger: AiLedger | null): void {
+  chainLedgerOverride = ledger
 }
 
 function sleep(ms: number): Promise<void> {
@@ -485,11 +612,11 @@ async function callOnce(
     if (hasBinaryPart(extras.parts) && BAD_INPUT_RE.test(message)) {
       return { kind: 'fatal', reason: 'bad_input', detail: `${model}: 입력 파일을 못 읽음(HTTP 400)` }
     }
-    return { kind: 'model-dead', detail: `${model}: 사용 불가(HTTP 400)` }
+    return { kind: 'model-dead', modelGone: isModelGoneMessage(message, model), detail: `${model}: 사용 불가(HTTP 400)` }
   }
   // 모델이 없거나 이 용도로 못 쓴다 → 이 모델은 버리고 다음 모델로.
   if (res.status === 404) {
-    return { kind: 'model-dead', detail: `${model}: 사용 불가(HTTP ${res.status})` }
+    return { kind: 'model-dead', modelGone: true, detail: `${model}: 사용 불가(HTTP ${res.status})` }
   }
   if (res.status === 429) {
     const quota = readQuotaInfo(await readErrorBody(res))
@@ -499,7 +626,7 @@ async function callOnce(
     }
   }
   if (!res.ok) {
-    return { kind: 'retryable', reason: 'server', detail: `${model}: 서버 오류(HTTP ${res.status})` }
+    return { kind: 'retryable', reason: 'server', httpStatus: res.status, detail: `${model}: 서버 오류(HTTP ${res.status})` }
   }
 
   // ── 스트리밍 경로 — 토큰이 오는 대로 흘려보내고, 끝나면 같은 규칙으로 판정한다.
@@ -637,9 +764,14 @@ async function runGeminiChain(
       media: hasBinaryPart(opts.parts) ? 'image' : 'text',
       knownNames: await serverKnownNames(),
     },
-    serverAiLedger(),
+    chainLedgerOverride ?? serverAiLedger(),
     binaryBytes(opts.parts),
   )
+  /*
+    원장에는 **실제로 답한 모델**을 적는다. 시작할 때 받은 이름은 설정 모델이라
+    예비 모델이 답해도 설정 모델로 적혔다. 실패면 마지막으로 시도한 모델이 남는다
+  */
+  const used: ChainTrace = { model: opts.model ?? null, provider: 'gemini' }
 
   // 흘려보내는 자리는 **모인 글자**로 되돌린다 — 조각 경계에 걸린 자리표를 안 내보낸다
   let acc = ''
@@ -659,20 +791,30 @@ async function runGeminiChain(
   try {
     const r = await runGeminiChainInner(
       { ...opts, prompt: gate.parts[0], parts: maskedParts, onDelta },
-      { ...cfg, unmask: gate.unmask },
+      { ...cfg, unmask: gate.unmask, trace: used },
     )
     await gate.done({
       ok: true, inputTokens: r.usage.prompt, outputTokens: r.usage.output,
+      modelName: r.model, providerId: used.provider,
     })
     return r
   } catch (e) {
     const attempts = e instanceof GeminiCallError ? e.attempts.join(' | ') : ''
     await gate.done({
-      ok: false,
+      ok: false, modelName: used.model, providerId: used.provider,
       error: `${e instanceof Error ? e.message : String(e)}${attempts ? ` [${attempts}]` : ''}`,
     })
     throw e
   }
+}
+
+/** 폴백 시도 기록에서 마지막으로 두드린 모델. 기록은 `모델: 결과` 꼴이다 */
+function lastFallbackModel(attempts: readonly string[]): string | null {
+  for (let i = attempts.length - 1; i >= 0; i--) {
+    const hit = FALLBACK_MODELS.find((m) => attempts[i].startsWith(`${m}:`))
+    if (hit) return hit
+  }
+  return null
 }
 
 /** 그림이 몇 바이트 나갔나 — base64 는 3바이트를 4글자로 편다 */
@@ -685,9 +827,20 @@ function binaryBytes(parts: GeminiPart[] | undefined): number {
   return n
 }
 
+/** 사슬이 지금 어느 모델을 두드리는지. 원장의 모델 칸이 여기서 온다 */
+interface ChainTrace {
+  model: string | null
+  provider: string
+}
+
 async function runGeminiChainInner(
   opts: CallGeminiJsonOptions,
-  cfg: { json: boolean; accept: ((text: string) => unknown) | null; unmask: (s: string) => string }
+  cfg: {
+    json: boolean
+    accept: ((text: string) => unknown) | null
+    unmask: (s: string) => string
+    trace: ChainTrace
+  }
 ): Promise<ChainResult> {
   const {
     prompt,
@@ -721,9 +874,10 @@ async function runGeminiChainInner(
     : { maxOutputTokens: givenMaxOutput ?? GEMINI_MAX_OUTPUT_TOKENS, thinkingConfig: NO_THINKING }
   const maxOutputTokens = generation.maxOutputTokens
 
-  const chain = resolveGeminiModelChain(configured, { requireJson: cfg.json })
+  const live = liveModelChain(resolveGeminiModelChain(configured, { requireJson: cfg.json }))
+  const chain = live.chain
   const modelIssue = describeModelIssue(configured)
-  const attempts: string[] = []
+  const attempts: string[] = live.skipped.map((s) => `${s.model}: 쉬는 중(${s.reason})`)
   const deadline = Date.now() + overallTimeoutMs
   let lastReason: GeminiFailureReason = 'server'
   /** 마지막으로 막힌 모델의 차단 사유. 사슬 끝까지 막혔을 때 부르는 쪽에 그대로 준다 */
@@ -792,6 +946,7 @@ async function runGeminiChainInner(
       // 첫 시도는 알리지 않는다 — 정상 동작이지 사건이 아니다.
       if (overall > 0) onAttempt?.({ model, attempt, reason: lastReason })
       overall += 1
+      cfg.trace.model = model
 
       const remaining = Math.max(1_000, Math.min(timeoutMs, deadline - Date.now()))
       // 생각을 켜고 부를 때는 생각 설정을 빼서 모델 기본값을 따르고, 생각 몫만큼 상한을 늘린다
@@ -837,6 +992,8 @@ async function runGeminiChainInner(
       }
 
       if (out.kind === 'model-dead') {
+        // 모델이 없다고 확인된 것만 기억한다. 요청 쪽 400 은 이번 호출에서만 다음 모델로 간다
+        if (out.modelGone) markModelDead(model, out.detail)
         console.warn(`[${feature}] 모델 폴백: ${out.detail}`)
         break // 재시도 무의미 — 다음 모델로
       }
@@ -898,6 +1055,8 @@ async function runGeminiChainInner(
           await sleep(1_000 * 2 ** attempt)
           continue
         }
+        // 진짜 서버 오류(5xx)로 재시도를 다 쓴 것만 센다. 연속 상한에 닿아야 뺀다 (빈 응답은 httpStatus 가 없다)
+        if (out.reason === 'server' && out.httpStatus !== undefined) noteModelServerFailure(model, out.httpStatus, opts.actorId ? `actor:${opts.actorId}` : `feature:${feature}`)
         break // 이 모델은 포기 — 다음 모델로
       }
 
@@ -907,6 +1066,7 @@ async function runGeminiChainInner(
       try {
         const value = cfg.accept ? cfg.accept(text) : text
         quotaBlockedUntil = 0   // Gemini 가 답했다 = 한도가 풀렸다
+        reviveModel(model)   // 답했다 = 살아 있다
         await recordKey('ok')   // 이 키가 살아 있다 = 쉬는 시간과 연속 실패 기억을 지운다
         const usedFallback = model !== (configured ?? '').trim()
         return {
@@ -951,11 +1111,19 @@ async function runGeminiChainInner(
       feature,
     })
     attempts.push(...(fb.ok ? [`${fb.model}: ok(폴백 공급자)`] : fb.attempts))
+    // 폴백까지 실패하면 원장에는 마지막으로 시도한 폴백 모델을 적는다. 키가 없어 안 나갔으면 그대로 둔다
+    const fbTried = fb.ok ? null : lastFallbackModel(fb.attempts)
+    if (fbTried) {
+      cfg.trace.model = fbTried
+      cfg.trace.provider = 'groq'
+    }
 
     // 폴백도 한도면 그 사실이 최종 이유다 — Gemini 쪽 이유에 가려지지 않게 한다
     if (!fb.ok && (fb.reason === 'quota' || fb.reason === 'auth')) lastReason = fb.reason
 
     if (fb.ok) {
+      cfg.trace.model = fb.model
+      cfg.trace.provider = 'groq'
       const fbText = cfg.unmask(fb.text)
       try {
         return {
