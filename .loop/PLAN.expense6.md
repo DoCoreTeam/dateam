@@ -51,7 +51,7 @@
 의존: I01
 
 ### I02a RFP 호출도 AI 사용 기록에 남겨 하루 한도와 분당 한도가 셈
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/lib/rfp/ai/gateway.ts, apps/web/lib/rfp/ai/gateway.test.ts
 감사 기준:

@@ -24,7 +24,9 @@ import {
 } from '@ax/ai-gateway'
 import { decideTransfer, type DocClass, type TransferDecision } from '../domain/doc-class.ts'
 import { type AiModel } from './models.ts'
-import { resolveBudgetGate } from '../../ai/guarded-call.ts'
+import { AI_CONTRACT_VERSION } from '@ax/ai-core'
+import { reserveBudgetSlot, type AiLedger, type CallLogRow } from '../../ai/guarded-call.ts'
+import { serverAiLedger } from '../../ai/ledger.ts'
 import { BudgetDeniedError } from '../../ai/budget.ts'
 
 export {
@@ -55,6 +57,14 @@ export type ModelCaller = GatewayModelCaller<AiModel, DocClass>
  */
 export type GatewayDeps = Omit<GatewayCoreDeps<AiModel, DocClass>, 'gate'> & {
   recordUsage?: (costKrw: number) => Promise<void>
+  /**
+   * 공통 AI 원장(ai_llm_calls). 안 주면 서버 원장에 적는다.
+   *
+   * 예산은 이 원장을 센다. RFP 호출이 rfp_llm_calls 에만 남으면 `rfp` 상한은
+   * 끝난 호출을 한 건도 못 세고 동시에 나가는 호출만 막는다 (실측 2026-12-24: 최근 7일 0줄).
+   * rfp_llm_calls 는 화면이 쓰므로 그대로 두고, 같은 호출을 여기에도 한 줄 남긴다
+   */
+  ledger?: AiLedger
 }
 
 /** 이 모델에 이 문서를 보내도 되나 */
@@ -78,6 +88,80 @@ function docClassGate(model: AiModel, req: CallRequest): GateDecision {
  */
 const RFP_BUDGET_FEATURE = 'rfp'
 
+/** 공통 원장 줄의 바탕. 프롬프트도 키도 싣지 않는다 */
+function ledgerBase(purpose: string): Pick<CallLogRow, 'surface' | 'purpose' | 'actor_id' | 'key_ref' | 'contract_version'> {
+  return {
+    surface: RFP_BUDGET_FEATURE, purpose, actor_id: null, key_ref: null,
+    contract_version: AI_CONTRACT_VERSION,
+  }
+}
+
+/** 원장을 못 적었다고 사용자의 일을 멈추지 않는다. 다만 조용히 넘어가지도 않는다 */
+async function writeLedger(ledger: AiLedger, row: CallLogRow): Promise<void> {
+  try {
+    await ledger.recordCall(row)
+  } catch (e) {
+    console.error('[rfp] 공통 원장 기록 실패', e instanceof Error ? e.message : e)
+  }
+}
+
+/** 사슬 한 판 동안 두드린 모델 하나의 결과 */
+interface Attempt {
+  model: AiModel | undefined
+  inputTokens: number
+  outputTokens: number
+  costKrw: number
+  latencyMs: number
+  ok: boolean
+  error: string | null
+}
+
+/**
+ * 부르는 쪽의 장부(rfp_llm_calls)는 그대로 두고, 시도 내역만 모은다.
+ * 공통 원장에는 사슬이 끝난 뒤 **한 판에 한 줄**을 적는다(ledgerRowForChain)
+ */
+function collectAttempts(store: GatewayStore, chain: readonly AiModel[], attempts: Attempt[]): GatewayStore {
+  return {
+    async recordCall(r) {
+      attempts.push({
+        model: chain.find((m) => m.id === r.modelId),
+        inputTokens: r.inputTokens, outputTokens: r.outputTokens, costKrw: r.costKrw,
+        latencyMs: r.latencyMs, ok: r.ok, error: r.error,
+      })
+      return store.recordCall(r)
+    },
+    recordTransfer: (r) => store.recordTransfer(r),
+  }
+}
+
+/**
+ * 사슬 한 판을 원장 한 줄로 만든다. 두드린 모델이 없으면(등급 관문이 다 막음) 나간 것이 없으므로 null.
+ *
+ * 왜 한 줄인가: 폴백 단계마다 한 줄이면 논리 호출 하나가 분당 한도를 셋까지 쓰고,
+ * Gemini 공통 호출기(사슬 한 판에 한 줄)와 세는 기준이 갈린다(3차 리뷰).
+ * 모델은 실제로 답한 것, 다 실패했으면 마지막으로 시도한 것. 실패 때는 시도 내역을 오류 칸에 줄여 적는다.
+ * 모델 이름은 사슬에서 찾는다. RFP 장부의 모델 번호는 우리 표의 번호라 원장 독자가 못 읽는다
+ */
+function ledgerRowForChain(purpose: string, attempts: readonly Attempt[]): CallLogRow | null {
+  if (attempts.length === 0) return null
+  const answered = attempts.find((a) => a.ok)
+  const last = answered ?? attempts[attempts.length - 1]
+  const summary = answered
+    ? null
+    : attempts.map((a) => `${a.model?.modelName ?? '?'}: ${a.error ?? 'error'}`).join(' | ').slice(0, 1000)
+  return {
+    ...ledgerBase(purpose),
+    provider_id: last.model?.vendorId ?? null,
+    model_name: last.model?.modelName ?? null,
+    input_tokens: last.inputTokens, output_tokens: last.outputTokens,
+    // 실패한 시도도 공급자 요금을 쓸 수 있다. 돈은 합친다
+    cost_krw: attempts.reduce((n, a) => n + (a.costKrw ?? 0), 0),
+    latency_ms: attempts.reduce((n, a) => n + (a.latencyMs ?? 0), 0),
+    ok: !!answered,
+    error: summary,
+  }
+}
+
 /**
  * 등급 관문 위에 **예산 관문**을 얹는다.
  *
@@ -94,11 +178,34 @@ export async function callWithFallback(
   req: CallRequest,
   deps: GatewayDeps,
 ): Promise<CallResult> {
-  const gate = await resolveBudgetGate()
-  const decision = await gate.check(RFP_BUDGET_FEATURE)
-  if (!decision.allowed) throw new BudgetDeniedError(decision)
+  const ledger = deps.ledger ?? serverAiLedger()
 
-  const result = await callGateway(chain, req, { ...deps, gate: docClassGate })
+  // 확인과 예약을 함께 받는다. 확인만 하면 같은 순간에 온 호출끼리(인스턴스를 넘어서도) 서로를 못 본다
+  const { decision, release } = await reserveBudgetSlot(RFP_BUDGET_FEATURE)
+  if (!decision.allowed) {
+    // 거절도 원장에 남긴다. 표기는 공통 갈래(guarded-call askBudget)와 같다
+    const err = new BudgetDeniedError(decision)
+    await writeLedger(ledger, {
+      ...ledgerBase(req.purpose), provider_id: null, model_name: null,
+      input_tokens: null, output_tokens: null, cost_krw: null, latency_ms: 0,
+      ok: false, error: err.message.slice(0, 1000),
+    })
+    throw err
+  }
+
+  const attempts: Attempt[] = []
+  let result: CallResult
+  try {
+    result = await callGateway(chain, req, {
+      ...deps, store: collectAttempts(deps.store, chain, attempts), gate: docClassGate,
+    })
+  } finally {
+    // 사슬 한 판에 원장 한 줄. 성공이든 실패든 적은 뒤에 예약을 푼다
+    const row = ledgerRowForChain(req.purpose, attempts)
+    if (row) await writeLedger(ledger, row)
+    // 서버리스에서 사라지지 않게 기다린다
+    await release()
+  }
 
   // 쓴 만큼 원장에 쌓는다. 쌓기가 실패해도 이미 받아 온 답을 버리지 않는다 —
   // 그러면 사용자는 돈을 쓰고 아무것도 못 받는다
