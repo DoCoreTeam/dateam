@@ -187,7 +187,11 @@
 
 /* 원본 보기 */
 .lightboxBody { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
-.lightboxImg { max-width: 100%; max-height: 75vh; object-fit: contain; }
+.lightboxImg { display: block; max-width: 100%; max-height: 75vh; object-fit: contain; }
+/* 원본 전체가 닫기 단추다. 누르면 닫히고 지출내역 칸으로 간다 */
+.lightboxClose { display: block; max-width: 100%; padding: 0; border: none; background: none; cursor: zoom-out; border-radius: var(--radius); }
+.lightboxClose:focus-visible { outline: var(--border-w-2) solid var(--brand); outline-offset: 2px; }
+.lightboxLoading { width: min(40rem, 80vw); }
 .lightboxPdf { width: 100%; height: 75vh; border: none; }
 
 /* 중복 확인 */

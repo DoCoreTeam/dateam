@@ -15,6 +15,7 @@ import {
   budgetDenialOf, budgetHoldUntil, nextBudgetHold, waitSecondsLeft, createScanHold, retimeWaiting,
   BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS, BUDGET_MAX_WAITS, type ScanClock, type ProgressItem,
   isSavedDuplicate, SAVED_DUPLICATE, needsExpense, nextIncompleteId, expenseProgress, reviewRows, previewKindOf, prefetchPlan,
+  openRowState, closeViewerState, focusTarget, saveShortcut,
 } from './upload-logic.ts'
 import { createPreviewStore, runPrefetchQueue } from './preview-store.ts'
 import { clearDraftsIn, isDraftKey } from './draft-store.ts'
@@ -683,4 +684,26 @@ test('미리 받기 줄: 앞에서부터 둘씩 차례로, 취소하면 다음 �
   let cancelled = false
   await runPrefetchQueue(['a', 'b', 'c', 'd'], async (k) => { got.push(k); cancelled = true }, { concurrency: 2, isCancelled: () => cancelled })
   assert.ok(got.length <= 2, `취소 뒤 시작한 것이 있다: ${got.join(',')}`)
+})
+
+test('줄 열기 흐름: 원본 창이 먼저 뜨고, 닫으면 지출내역에 초점, 창이 떠 있을 때 단축키는 닫기만', () => {
+  // 원본이 있는 줄을 열면 창이 먼저, 초점은 창 안
+  const opened = openRowState({ clientId: 'a', imageHash: 'h' })
+  assert.deepEqual(opened, { editing: 'a', viewer: 'a' })
+  assert.equal(focusTarget(opened), 'viewer')
+  // 창이 떠 있을 때 Cmd+Enter 는 저장하지 않고 닫기만
+  assert.equal(saveShortcut(opened), 'close-viewer')
+  // 닫으면 같은 줄이 열린 채 지출내역에 초점, 이제 단축키는 저장하고 다음
+  const closed = closeViewerState(opened)
+  assert.deepEqual(closed, { editing: 'a', viewer: null })
+  assert.equal(focusTarget(closed), 'detail')
+  assert.equal(saveShortcut(closed), 'save-next')
+  // 원본이 없는 줄은 창 없이 바로 지출내역
+  const bare = openRowState({ clientId: 'b', imageHash: null })
+  assert.deepEqual(bare, { editing: 'b', viewer: null })
+  assert.equal(focusTarget(bare), 'detail')
+  // 닫힌 상태
+  const none = openRowState(null)
+  assert.equal(focusTarget(none), 'none')
+  assert.equal(saveShortcut(none), 'none')
 })

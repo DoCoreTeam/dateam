@@ -144,6 +144,10 @@ export const LIGHTBOX = {
   title: '영수증 원본',
   openNew: '새 탭에서 열기',
   failed: '이미지를 불러오지 못했습니다',
+  /** 원본을 먼저 보고 닫으면 지출내역 칸으로 간다 */
+  closeHint: '원본을 누르거나 Esc 를 누르면 닫히고 지출내역 칸으로 갑니다',
+  close: ACTION.close,
+  closeImage: (name: string) => `${name} 원본 닫기`,
 } as const
 
 /** 줄 편집 안에 함께 보이는 영수증 원본. 누르면 원본 창으로 크게 본다 */

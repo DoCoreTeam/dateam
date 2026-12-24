@@ -383,6 +383,38 @@ export function prefetchPlan(rows: readonly ScanItem[], afterId: string | null, 
   return out
 }
 
+/**
+ * 검토에서 열린 줄과 원본 창. 사용자가 쓰던 흐름(v0.11.118): 줄이 열리면 원본 창이 먼저 크게 뜨고,
+ * 창을 누르거나 Esc 로 닫으면 그 줄의 지출내역 칸에 커서가 간다
+ */
+export interface ReviewOpen { editing: string | null; viewer: string | null }
+
+/** 줄을 연다. 원본이 있으면 원본 창이 먼저, 없으면 창 없이 바로 편집. null 이면 둘 다 닫는다 */
+export function openRowState(row: Pick<ScanItem, 'clientId' | 'imageHash'> | null): ReviewOpen {
+  if (!row) return { editing: null, viewer: null }
+  return { editing: row.clientId, viewer: row.imageHash ? row.clientId : null }
+}
+
+/** 원본 창을 닫는다. 열린 줄은 그대로라 커서가 그 줄의 지출내역 칸으로 간다 */
+export function closeViewerState(s: ReviewOpen): ReviewOpen {
+  return { editing: s.editing, viewer: null }
+}
+
+/** 초점이 있어야 할 자리: 원본 창이 떠 있으면 창 안(입력이 창 뒤 칸으로 새지 않게), 아니면 열린 줄의 지출내역 */
+export function focusTarget(s: ReviewOpen): 'viewer' | 'detail' | 'none' {
+  if (s.viewer) return 'viewer'
+  return s.editing ? 'detail' : 'none'
+}
+
+/**
+ * Cmd/Ctrl + Enter 가 할 일. 원본 창이 떠 있으면 닫기만 한다:
+ * 사용자가 아무것도 쓰지 않은 채 다음 줄로 넘어가 저장되지 않게, 그리고 「닫으면 바로 쓴다」는 흐름과 같게
+ */
+export function saveShortcut(s: ReviewOpen): 'close-viewer' | 'save-next' | 'none' {
+  if (s.viewer) return 'close-viewer'
+  return s.editing ? 'save-next' : 'none'
+}
+
 /** 지출내역 작성 진행: 골라진 줄 가운데 지출내역을 채운 수와 전체 수 */
 export function expenseProgress(items: readonly ScanItem[]): { done: number; total: number } {
   const sel = selectedItems(items)

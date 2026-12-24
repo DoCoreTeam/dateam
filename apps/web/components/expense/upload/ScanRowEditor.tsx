@@ -12,7 +12,7 @@ import { toCardType, type CardType } from '@/lib/expense/rules'
 import { EXPENSE_CARD_TYPES, EXPENSE_FIELD, EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
 import { EXPENSE_EDIT } from '@/lib/terms/expense-list'
 import { EDIT_FORM, REVIEW_TABLE, wonText } from '@/lib/terms/expense-upload'
-import { money, supplyOf, type ScanItem } from './upload-logic'
+import { focusTarget, money, saveShortcut, supplyOf, type ScanItem } from './upload-logic'
 import ReceiptPreview from './ReceiptPreview'
 import styles from './upload.module.css'
 
@@ -57,11 +57,14 @@ export default function ScanRowEditor({ item, position, count, hasNext, onSave, 
   const missing = !expenseDetail.trim()
   const showError = triedEmpty && missing
 
-  // 열릴 때 지출내역 칸에 초점을 두고, 편집 칸 전체가 화면에 들어오게 한다 (표 아래쪽 줄이 열려도 보이게)
+  // 원본 창이 떠 있으면 초점은 창 안에 있고, 창이 닫히면(또는 원본이 없는 줄이면) 지출내역 칸에 커서를 둔다
+  const openState = { editing: item.clientId, viewer: imageOpen ? item.clientId : null }
+  const focus = focusTarget(openState)
   useEffect(() => {
-    detailRef.current?.focus({ preventScroll: true })
-    formRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [])
+    if (focus === 'detail') detailRef.current?.focus({ preventScroll: true })
+  }, [focus])
+  // 열릴 때 편집 칸 전체가 화면에 들어오게 한다 (표 아래쪽 줄이 열려도 보이게)
+  useEffect(() => { formRef.current?.scrollIntoView({ block: 'nearest' }) }, [])
 
   function save() {
     if (missing && !triedEmpty) {
@@ -92,7 +95,8 @@ export default function ScanRowEditor({ item, position, count, hasNext, onSave, 
       if (imageOpen) return
       e.stopPropagation(); onCancel(); return
     }
-    if (isEnterKey(e) && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save() }
+    // 원본 창이 떠 있으면 저장하지 않는다 (창이 닫기를 맡는다)
+    if (isEnterKey(e) && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (saveShortcut(openState) === 'save-next') save() }
   }
 
   return (

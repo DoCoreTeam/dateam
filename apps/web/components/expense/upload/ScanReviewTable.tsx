@@ -180,7 +180,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
     const nextRows = reviewRows(nextItems, query.sort.key, query.sort.dir)
     const followingId = nextIncompleteId(nextRows, next.clientId)
     const following = followingId ? nextRows.find((r) => r.clientId === followingId) ?? null : null
-    // 원본은 편집 안에 함께 보이므로 창을 띄우지 않는다 (창이 편집 칸을 덮고 초점을 뒤에 남겼다)
+    // 다음 빈 줄을 연다. 원본 창이 먼저 뜨는 것은 여는 쪽(ReviewStep openRow)이 맡는다
     setEditing(following?.clientId ?? null)
   }
 
@@ -188,7 +188,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
     if (editing === r.clientId) { setEditing(null); return }
     // 다시 읽는 동안 편집 칸을 열면 끝난 뒤 옛 값으로 저장된다
     if (rescan.running.has(r.clientId)) return
-    // 직접 눌러 열 때도 작성 흐름과 같이 편집 안 미리보기로 원본을 보인다
+    // 직접 눌러 열 때도 작성 흐름과 같이 원본 창이 먼저 뜬다 (ReviewStep openRow)
     setEditing(r.clientId)
   }
 

@@ -10,7 +10,7 @@ import EmptyState from '@/components/ui/EmptyState'
 import { useAskDialog } from '@/components/ui/useAskDialog'
 import { REVIEW, RESET_CONFIRM, wonText } from '@/lib/terms/expense-upload'
 import type { ListQuery } from '@/lib/ui/list-query'
-import { computeTotals, expenseProgress, includeDuplicates, money, nextIncompleteId, reviewRows, type ScanItem } from './upload-logic'
+import { computeTotals, expenseProgress, includeDuplicates, money, nextIncompleteId, openRowState, reviewRows, type ScanItem } from './upload-logic'
 import type { UploadFlowState } from './useUploadFlow'
 import UploadZone from './UploadZone'
 import ScanProgress from './ScanProgress'
@@ -71,16 +71,27 @@ export default function ReviewStep({ flow }: { flow: UploadFlowState }) {
   const progress = expenseProgress(flow.items)
   const missing = progress.total - progress.done
 
+  /**
+   * 줄을 연다 (판독 직후 첫 빈 줄, 저장하고 다음, 다음 빈 줄 작성, 줄 누름 모두 여기로).
+   * 원본이 있으면 원본 창이 먼저 크게 뜨고, 닫으면 그 줄의 지출내역 칸에 커서가 간다 (v0.11.118 의 흐름)
+   */
+  function openRow(id: string | null) {
+    const row = id ? flow.items.find((r) => r.clientId === id) ?? null : null
+    const next = openRowState(row)
+    setEditing(next.editing)
+    setPreview(next.viewer ? row : null)
+  }
+
   // 그리는 중에 상태를 맞추는 React 의 방식(효과를 쓰지 않음). 열린 편집이 있으면 그대로 둔다
   if (seenSeq !== flow.scanSeq) {
     setSeenSeq(flow.scanSeq)
-    if (editing === null) setEditing(nextIncompleteId(rows, null))
+    if (editing === null) openRow(nextIncompleteId(rows, null))
   }
 
   /** 지금 열린 줄 다음의 빈 줄을 연다 (없으면 처음부터) */
   function openNextEmpty() {
     const id = nextIncompleteId(rows, editing)
-    if (id) setEditing(id)
+    if (id) openRow(id)
   }
 
   async function reset() {
@@ -139,7 +150,7 @@ export default function ReviewStep({ flow }: { flow: UploadFlowState }) {
                 query={query}
                 onQueryChange={(patch) => setQuery((q) => ({ ...q, ...patch }))}
                 editing={editing}
-                onEdit={setEditing}
+                onEdit={openRow}
               />
             )
             : <EmptyState title={REVIEW.emptyTitle} description={REVIEW.emptyDesc} />}
