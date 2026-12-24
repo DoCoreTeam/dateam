@@ -5,7 +5,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { EXPORT_DENIED } from '@/lib/terms/access'
 import useSWR from 'swr'
-import { ClipboardCheck, FileArchive, FileSpreadsheet, RefreshCw, Trash2 } from 'lucide-react'
+import { ClipboardCheck, FileArchive, FilePlus2, FileSpreadsheet, RefreshCw, Trash2 } from 'lucide-react'
 import NbButton from '@/components/ui/nb/NbButton'
 import SegmentedTabs from '@/components/ui/SegmentedTabs'
 import ListToolbar from '@/components/ui/list/ListToolbar'
@@ -18,12 +18,16 @@ import { useListQuery } from '@/lib/ui/use-list-query'
 import type { ListDefaults } from '@/lib/ui/list-query'
 import { useBulkAction } from '@/lib/ui/use-bulk-action'
 import { fetcher } from '@/lib/swr-config'
-import type { ReceiptPatch, ReceiptRow } from '@/lib/expense/types'
+import type { ReceiptPatch, ReceiptRow, SettlementCreateResult } from '@/lib/expense/types'
 import { MAX_RECEIPTS_PER_SETTLEMENT } from '@/lib/expense/service-shape'
 import { EXPENSE_CARD_TYPES, EXPENSE_SCREEN } from '@/lib/terms/expense'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
-import { RECEIPTS_URL, deleteReceipt, downloadSelected, downloadSettlement, patchReceipt } from './api'
-import { asCardTab, asSortKey, countByTab, filterReceipts, hasCondition, pageSlice, sortReceipts, type CardTabId } from './receipt-filter'
+import { RECEIPTS_URL, createSettlementFromSaved, deleteReceipt, downloadSelected, downloadSettlement, patchReceipt } from './api'
+import {
+  asCardTab, asSettleTab, asSortKey, countByTab, countBySettle, filterReceipts, hasCondition, pageSlice, settleBlock, sortReceipts, sumAmount,
+  type CardTabId, type SettleBlock, type SettleTabId,
+} from './receipt-filter'
+import { wonText } from './format'
 import { receiptColumns } from './receipt-columns'
 import ReceiptEditForm from './ReceiptEditForm'
 import ReviewModal from './ReviewModal'
@@ -35,10 +39,20 @@ const LIST_DEFAULTS: ListDefaults = {
   view: 'table',
   size: 50,
   mode: 'pages',
-  filterKeys: ['card', 'from', 'to'],
+  filterKeys: ['card', 'settle', 'from', 'to'],
 }
 
 const getId = (r: ReceiptRow) => r.id
+
+/** 「선택 정산서 만들기」가 꺼진 이유를 단추 title 로 */
+function settleBlockTitle(b: SettleBlock | null): string {
+  if (!b) return EXPENSE_LIST.settleSelectedHint
+  if (b.kind === 'readOnly') return EXPENSE_LIST.readOnlyNote
+  if (b.kind === 'tooMany') return EXPENSE_LIST.tooManyToDownload(b.max)
+  if (b.kind === 'settled') return EXPENSE_LIST.settleBlockedSettled(b.count)
+  if (b.kind === 'missingExpense') return EXPENSE_LIST.settleBlockedMissing(b.count)
+  return EXPENSE_LIST.settleSelectedHint
+}
 
 interface ReceiptsClientProps {
   /** 서버 컴포넌트가 canWrite('/expense') 로 읽어 넘긴다. 화면은 단추만 끄고, 막는 것은 창구다 */
@@ -55,31 +69,37 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
   const [review, setReview] = useState<ReceiptRow[] | null>(null)
   const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [downloading, setDownloading] = useState(false)
+  const [settling, setSettling] = useState(false)
+  // 방금 만든 정산서, 알림 줄에 받기 단추를 단다
+  const [made, setMade] = useState<SettlementCreateResult | null>(null)
   // 「거른 결과 모두 고르기」를 누른 조건. 쪽 단위 선택을 넘어 거른 결과 전체를 고른다
   const [wholeKey, setWholeKey] = useState<string | null>(null)
 
   const all = useMemo(() => data?.items ?? [], [data])
   const filter = {
     tab: asCardTab(query.filters.card),
+    settle: asSettleTab(query.filters.settle),
     q: query.q,
     from: query.filters.from ?? '',
     to: query.filters.to ?? '',
   }
   const counts = countByTab(all)
+  const settleCounts = countBySettle(all)
   const filtered = useMemo(
     () => sortReceipts(filterReceipts(all, filter), asSortKey(query.sort.key), query.sort.dir),
     // filter 는 아래 원시값으로만 정해진다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [all, filter.tab, filter.q, filter.from, filter.to, query.sort.key, query.sort.dir],
+    [all, filter.tab, filter.settle, filter.q, filter.from, filter.to, query.sort.key, query.sort.dir],
   )
   const pageRows = pageSlice(filtered, query.page, query.size)
   const selection = useRowSelection(pageRows, getId)
   const selectedRows = pageRows.filter((r) => selection.isSelected(r.id))
-  const filterKey = `${filter.tab}|${filter.q}|${filter.from}|${filter.to}`
+  const filterKey = `${filter.tab}|${filter.settle}|${filter.q}|${filter.from}|${filter.to}`
   // 쪽의 줄을 하나라도 풀면 전체 고르기도 풀린다
   const isWhole = wholeKey === filterKey && selection.allSelected
   const chosenRows = isWhole ? filtered : selectedRows
   const chosenIds = chosenRows.map(getId)
+  const settleBlocked = settleBlock(chosenRows, canWrite, MAX_RECEIPTS_PER_SETTLEMENT)
   const canOfferWhole = selection.allSelected && !isWhole && filtered.length > pageRows.length
 
   function clearSelection() {
@@ -122,6 +142,7 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
   // 다른 알림이 나오면 지난 선택 삭제 알림은 걷는다 (실패 결과 판은 사용자가 닫을 때까지 둔다)
   function say(next: typeof status) {
     setStatus(next)
+    setMade(null)
     if (bulkDone !== null) bulkDelete.clearResult()
   }
 
@@ -132,6 +153,26 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
     if (!await ask.confirm({ title: EXPENSE_LIST.bulkDeleteConfirm(ids.length), body: EXPENSE_LIST.deleteBody, confirmLabel: EXPENSE_LIST.remove, danger: true })) return
     say(null)
     await bulkDelete.start(ids)
+  }
+
+  async function settleChosen() {
+    if (settleBlocked || settling) return
+    const ids = chosenIds
+    const won = wonText(sumAmount(chosenRows))
+    if (!await ask.confirm({ title: EXPENSE_LIST.settleConfirm(ids.length), body: EXPENSE_LIST.settleConfirmBody(won), confirmLabel: EXPENSE_LIST.settleRun })) return
+    setSettling(true)
+    say(null)
+    try {
+      const result = await createSettlementFromSaved(ids, EXPENSE_LIST.settleFail)
+      clearSelection()
+      await mutate()
+      setStatus({ kind: 'ok', text: EXPENSE_LIST.settleDone(result.receiptCount, wonText(result.totalAmount)) })
+      setMade(result)
+    } catch (e) {
+      say({ kind: 'error', text: e instanceof Error ? e.message : EXPENSE_LIST.settleFail })
+      // 그사이 다른 곳에서 붙었을 수 있다 (409), 목록을 새로 읽는다
+      void mutate()
+    } finally { setSettling(false) }
   }
 
   function downloadChosen(format: 'excel' | 'zip') {
@@ -166,8 +207,17 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
     canExport,
     onEdit: toggleEditing,
     onDelete: (r) => void removeRow(r),
-    onDownload: (r, kind) => void runDownload(() => downloadSettlement(r.settlementId, kind, EXPENSE_LIST.downloadFail)),
+    onDownload: (r, kind) => {
+      const id = r.settlementId
+      if (id) void runDownload(() => downloadSettlement(id, kind, EXPENSE_LIST.downloadFail))
+    },
   })
+
+  function selectSettle(id: string) {
+    clearSelection()
+    setEditingId(null)
+    set({ filters: { settle: id === 'all' ? '' : id } })
+  }
 
   function selectTab(id: string) {
     clearSelection()
@@ -180,11 +230,17 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
     { id: 'corp', label: `${EXPENSE_CARD_TYPES[0]} ${counts.corp}` },
     { id: 'pers', label: `${EXPENSE_CARD_TYPES[1]} ${counts.pers}` },
   ]
+  const settleTabs: { id: SettleTabId; label: string }[] = [
+    { id: 'all', label: `${EXPENSE_LIST.settleAll} ${settleCounts.all}` },
+    { id: 'made', label: `${EXPENSE_LIST.settleMade} ${settleCounts.made}` },
+    { id: 'unmade', label: `${EXPENSE_LIST.settleUnmade} ${settleCounts.unmade}` },
+  ]
 
   return (
     <div className={styles.screen}>
       <div className={styles.tabRow}>
         <SegmentedTabs tabs={tabs} ariaLabel={EXPENSE_LIST.tabAll} activeId={filter.tab} onSelect={selectTab} />
+        <SegmentedTabs tabs={settleTabs} ariaLabel={EXPENSE_LIST.settleTabs} activeId={filter.settle} onSelect={selectSettle} />
       </div>
 
       <ListToolbar
@@ -203,6 +259,10 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
                   {EXPENSE_LIST.selectAllFiltered(filtered.length)}
                 </NbButton>
               )}
+              <NbButton variant="secondary" type="button" disabled={settling || settleBlocked !== null} title={settleBlockTitle(settleBlocked)}
+                onClick={() => void settleChosen()}>
+                <FilePlus2 size={15} /> {settling ? EXPENSE_LIST.settleRunning : EXPENSE_LIST.settleSelected}
+              </NbButton>
               <NbButton variant="secondary" type="button" disabled={!canWrite} onClick={() => setReview(chosenRows)} title={readOnlyTitle ?? EXPENSE_LIST.reviewSelectedHint}>
                 <ClipboardCheck size={15} /> {EXPENSE_LIST.reviewSelected}
               </NbButton>
@@ -250,6 +310,19 @@ export default function ReceiptsClient({ canWrite, canExport }: ReceiptsClientPr
         <p className={shownStatus.kind === 'error' ? styles.error : styles.status} role={shownStatus.kind === 'error' ? 'alert' : 'status'}>
           {shownStatus.text}
         </p>
+      )}
+
+      {made && (
+        <div className={styles.madeActions}>
+          <NbButton variant="secondary" type="button" disabled={downloading || !canExport} title={exportTitle}
+            onClick={() => void runDownload(() => downloadSettlement(made.settlementId, 'excel', EXPENSE_LIST.downloadFail))}>
+            <FileSpreadsheet size={15} /> {EXPENSE_LIST.excel}
+          </NbButton>
+          <NbButton variant="secondary" type="button" disabled={downloading || !canExport} title={exportTitle}
+            onClick={() => void runDownload(() => downloadSettlement(made.settlementId, 'zip', EXPENSE_LIST.downloadFail))}>
+            <FileArchive size={15} /> {EXPENSE_LIST.zip}
+          </NbButton>
+        </div>
       )}
 
       {bulkDelete.result && bulkDelete.result.failed.length > 0 && (

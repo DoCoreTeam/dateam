@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   asCardTab, cardTabOf, countByTab, fallbackFilename, filenameFromDisposition, filterReceipts,
   hasCondition, pageSlice, sortReceipts, useDay, asSortKey, changedFields,
+  asSettleTab, countBySettle, isUnsettled, settleBlock, sumAmount,
 } from './receipt-filter.ts'
 
 const row = (o: Partial<Record<string, unknown>>) => ({
@@ -89,4 +90,41 @@ test('changedFields: 바뀐 칸만 남긴다, 안 바뀌면 빈 객체', () => {
   assert.deepEqual(changedFields(base, { ...base }), {})
   assert.deepEqual(changedFields(base, { ...base, cardNumber: '5678' }), { cardNumber: '5678' })
   assert.deepEqual(changedFields(base, { ...base, totalAmount: 12000, vendorName: '식당' }), { totalAmount: 12000 })
+})
+
+
+const SETTLE_ROWS = [
+  row({ vendorName: '든것', settlementId: 's1', totalAmount: 1000, expenseDetail: '회식' }),
+  row({ vendorName: '미생성1', settlementId: null, totalAmount: 2000, expenseDetail: '미팅' }),
+  row({ vendorName: '미생성2', settlementId: null, totalAmount: 3000, expenseDetail: ' ' }),
+] as (ReturnType<typeof row> & { settlementId: string | null; expenseDetail: string })[]
+
+test('정산서 거르기: 전체, 생성됨, 미생성과 개수, 카드 탭과 함께 걸린다', () => {
+  assert.deepEqual(countBySettle(SETTLE_ROWS), { all: 3, made: 1, unmade: 2 })
+  const f = { tab: 'all' as const, q: '', from: '', to: '' }
+  assert.equal(filterReceipts(SETTLE_ROWS, f).length, 3)
+  assert.deepEqual(filterReceipts(SETTLE_ROWS, { ...f, settle: 'made' }).map((r) => r.vendorName), ['든것'])
+  assert.deepEqual(filterReceipts(SETTLE_ROWS, { ...f, settle: 'unmade' }).map((r) => r.vendorName), ['미생성1', '미생성2'])
+  assert.equal(filterReceipts(SETTLE_ROWS, { ...f, tab: 'corp', settle: 'unmade' }).length, 0)
+  // settlementId 칸이 없는 옛 꼴은 생성됨으로 본다
+  assert.equal(isUnsettled(row({})), false)
+  assert.deepEqual(countBySettle(ROWS), { all: 4, made: 4, unmade: 0 })
+})
+
+test('주소의 정산서 거르기 값이 이상하면 전체로 본다', () => {
+  assert.equal(asSettleTab('unmade'), 'unmade')
+  assert.equal(asSettleTab('made'), 'made')
+  assert.equal(asSettleTab('x'), 'all')
+  assert.equal(asSettleTab(undefined), 'all')
+})
+
+test('선택 정산서 만들기: 쓰기 권한, 건수, 미생성만, 지출내역 순으로 막는다', () => {
+  const [made, ok, empty] = SETTLE_ROWS
+  assert.deepEqual(settleBlock([ok], false, 10), { kind: 'readOnly' })
+  assert.deepEqual(settleBlock([], true, 10), { kind: 'none' })
+  assert.deepEqual(settleBlock([ok, ok], true, 1), { kind: 'tooMany', max: 1 })
+  assert.deepEqual(settleBlock([made, ok], true, 10), { kind: 'settled', count: 1 })
+  assert.deepEqual(settleBlock([ok, empty], true, 10), { kind: 'missingExpense', count: 1 })
+  assert.equal(settleBlock([ok], true, 10), null)
+  assert.equal(sumAmount([ok, empty]), 5000)
 })

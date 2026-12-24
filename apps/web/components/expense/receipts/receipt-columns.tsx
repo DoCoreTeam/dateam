@@ -10,6 +10,7 @@ import type { ReceiptRow } from '@/lib/expense/types'
 import { EXPENSE_FIELD } from '@/lib/terms/expense'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { CardPill } from './CardPill'
+import { isUnsettled } from './receipt-filter'
 import { formatUseDate, wonText } from './format'
 import styles from './receipts.module.css'
 
@@ -33,7 +34,12 @@ export function receiptColumns(h: ReceiptRowHandlers): ColumnDef<ReceiptRow>[] {
   return [
     {
       key: 'vendorName', header: EXPENSE_FIELD.vendorName, primary: true, sortable: true,
-      cell: (r) => <span className={styles.vendor}>{r.vendorName}</span>,
+      cell: (r) => (
+        <span className={styles.vendor}>
+          {r.vendorName}
+          {isUnsettled(r) && <> <span className="status-pill status-pill-warn">{EXPENSE_LIST.unsettledPill}</span></>}
+        </span>
+      ),
     },
     {
       key: 'totalAmount', header: EXPENSE_FIELD.totalAmount, sortable: true, align: 'right',

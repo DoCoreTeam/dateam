@@ -4,6 +4,8 @@
 // 화면 부품(tsx)은 node:test 가 못 읽어서 판정은 여기 순수 함수로 둔다.
 
 export type CardTabId = 'all' | 'corp' | 'pers'
+/** 정산서 거르기: 전체, 정산서에 든 것(생성됨), 정산서 없이 저장한 것(미생성) */
+export type SettleTabId = 'all' | 'made' | 'unmade'
 
 export interface FilterableReceipt {
   cardType: string
@@ -13,10 +15,14 @@ export interface FilterableReceipt {
   originalFilename: string
   useDate: string
   totalAmount: number
+  /** null 이면 정산서 미생성. 없으면(옛 꼴) 생성됨으로 본다 */
+  settlementId?: string | null
 }
 
 export interface ReceiptFilter {
   tab: CardTabId
+  /** 없으면 전체 */
+  settle?: SettleTabId
   q: string
   /** 'YYYY-MM-DD' 또는 '' */
   from: string
@@ -47,6 +53,52 @@ export function countByTab(rows: readonly FilterableReceipt[]): Record<CardTabId
   return { all: rows.length, corp, pers: rows.length - corp }
 }
 
+/** 정산서 없이 저장한 영수증인가 */
+export function isUnsettled(r: Pick<FilterableReceipt, 'settlementId'>): boolean {
+  return r.settlementId === null
+}
+
+export function asSettleTab(raw: string | undefined): SettleTabId {
+  return raw === 'made' || raw === 'unmade' ? raw : 'all'
+}
+
+export function countBySettle(rows: readonly FilterableReceipt[]): Record<SettleTabId, number> {
+  let unmade = 0
+  for (const r of rows) if (isUnsettled(r)) unmade += 1
+  return { all: rows.length, made: rows.length - unmade, unmade }
+}
+
+/** 「선택 정산서 만들기」가 꺼진 이유. 켜도 되면 null */
+export type SettleBlock =
+  | { kind: 'readOnly' }
+  | { kind: 'none' }
+  | { kind: 'tooMany'; max: number }
+  | { kind: 'settled'; count: number }
+  | { kind: 'missingExpense'; count: number }
+
+/**
+ * 고른 줄로 정산서를 만들 수 있나. 쓰기 권한이 먼저, 그다음 건수, 이미 든 것, 지출내역 빈 것
+ * 창구(checkSavedForSettlement, readReceiptIds)와 같은 규칙이다, 화면은 미리 끄기만 하고 막는 것은 창구다
+ */
+export function settleBlock(
+  rows: readonly (Pick<FilterableReceipt, 'settlementId'> & { expenseDetail?: string | null })[],
+  canWrite: boolean,
+  max: number,
+): SettleBlock | null {
+  if (!canWrite) return { kind: 'readOnly' }
+  if (rows.length === 0) return { kind: 'none' }
+  if (rows.length > max) return { kind: 'tooMany', max }
+  const settled = rows.filter((r) => !isUnsettled(r)).length
+  if (settled > 0) return { kind: 'settled', count: settled }
+  const missing = rows.filter((r) => !(r.expenseDetail ?? '').trim()).length
+  if (missing > 0) return { kind: 'missingExpense', count: missing }
+  return null
+}
+
+export function sumAmount(rows: readonly Pick<FilterableReceipt, 'totalAmount'>[]): number {
+  return rows.reduce((sum, r) => sum + (r.totalAmount ?? 0), 0)
+}
+
 export function hasCondition(f: ReceiptFilter): boolean {
   return Boolean(f.q || f.from || f.to)
 }
@@ -55,6 +107,8 @@ export function filterReceipts<T extends FilterableReceipt>(rows: readonly T[], 
   const q = f.q.trim().toLowerCase()
   return rows.filter((r) => {
     if (f.tab !== 'all' && cardTabOf(r.cardType) !== f.tab) return false
+    if (f.settle === 'made' && isUnsettled(r)) return false
+    if (f.settle === 'unmade' && !isUnsettled(r)) return false
     if (q) {
       const hay = [r.vendorName, r.userName, r.renamedFilename, r.originalFilename]
         .map((v) => (v ?? '').toLowerCase())

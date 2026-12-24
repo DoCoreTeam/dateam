@@ -1,5 +1,5 @@
 // 영수증 목록 화면이 부르는 창구 (P0191). 쓰기는 전부 /api/expense/* 를 거친다, 브라우저에서 DB 에 직접 쓰지 않는다
-import type { ReceiptExportInput, ReceiptPatch, ReceiptRow } from '@/lib/expense/types'
+import type { ReceiptExportInput, ReceiptPatch, ReceiptRow, SettlementCreateInput, SettlementCreateResult } from '@/lib/expense/types'
 import { fallbackFilename, filenameFromDisposition } from './receipt-filter'
 
 export const RECEIPTS_URL = '/api/expense/receipts'
@@ -23,6 +23,18 @@ export async function patchReceipt(id: string, patch: ReceiptPatch, fallback: st
 export async function deleteReceipt(id: string, fallback: string): Promise<void> {
   const res = await fetch(`${RECEIPTS_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' })
   if (!res.ok) throw await errorOf(res, fallback)
+}
+
+/** 정산서 없이 저장해 둔 영수증(정산서 미생성)을 골라 정산서 하나로 묶는다 */
+export async function createSettlementFromSaved(receiptIds: string[], fallback: string): Promise<SettlementCreateResult> {
+  const body: SettlementCreateInput = { receiptIds }
+  const res = await fetch('/api/expense/settlements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) throw await errorOf(res, fallback)
+  return res.json() as Promise<SettlementCreateResult>
 }
 
 /** 묶음 창구가 원본 이미지를 못 찾은 영수증 수를 싣는 머리글 (lib/expense/service.ts MISSING_IMAGES_HEADER) */

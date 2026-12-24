@@ -1,6 +1,7 @@
 /* 영수증 목록 화면 (P0191). 색과 간격은 전역 토큰만 쓴다 */
 .screen { display: grid; gap: var(--space-3); }
-.tabRow { display: flex; align-items: center; }
+.tabRow { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.madeActions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .period { display: inline-flex; align-items: center; gap: var(--space-1); }
 .vendor { font-weight: 700; color: var(--text); }
 .num { font-variant-numeric: tabular-nums; color: var(--text); }

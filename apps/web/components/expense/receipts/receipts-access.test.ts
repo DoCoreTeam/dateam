@@ -19,6 +19,7 @@ const PAGES = [
 
 const WRITE_ROUTES = [
   'app/api/expense/receipts/[id]/route.ts',
+  'app/api/expense/receipts/route.ts',
   'app/api/expense/settlements/route.ts',
   'app/api/expense/scan/route.ts',
 ]
@@ -60,7 +61,8 @@ test('받기 단추는 창구와 같은 canExport 를 받아 끄고 이유를 �
   }
   assert.match(read(PAGES[0]), /<RecentSettlements canExport=\{canExportExpense\} canWrite=\{canWriteExpense\} \/>/)
   const list = read('components/expense/receipts/ReceiptsClient.tsx')
-  assert.equal((list.match(/disabled=\{downloading \|\| !canExport\} title=\{exportTitle\}/g) ?? []).length, 2, '선택 엑셀 ZIP 받기를 안 끈다')
+  // 선택 엑셀 ZIP 받기 둘과 방금 만든 정산서의 엑셀 ZIP 받기 둘 (P0195 I04)
+  assert.equal((list.match(/disabled=\{downloading \|\| !canExport\} title=\{exportTitle\}/g) ?? []).length, 4, '엑셀 ZIP 받기를 안 끈다')
   assert.match(list, /canExport \? undefined : EXPORT_DENIED/, '꺼진 이유를 안 보인다')
   const cols = read('components/expense/receipts/receipt-columns.tsx')
   assert.equal((cols.match(/disabled=\{!r\.settlementId \|\| !h\.canExport\}/g) ?? []).length, 2, '줄의 엑셀 ZIP 단추를 안 끈다')
@@ -82,4 +84,16 @@ test('거른 결과 전체 받기는 창구 상한과 같은 값을 쓴다', () 
   assert.match(list, /chosenIds\.length > MAX_RECEIPTS_PER_SETTLEMENT/)
   assert.match(list, /downloadSelected\(chosenIds,/, '받기가 쪽 선택만 보낸다')
   assert.match(read('lib/expense/service-shape.ts'), /o\.receiptIds\.length > MAX_RECEIPTS_PER_SETTLEMENT/, '창구 상한 검사가 없다')
+})
+
+test('선택 정산서 만들기는 canWrite 를 따르고 꺼진 이유를 단다 (P0195 I04)', () => {
+  const list = read('components/expense/receipts/ReceiptsClient.tsx')
+  // 판정은 receipt-filter.settleBlock 하나, 첫 검사가 쓰기 권한이다 (receipt-filter.test 가 값을 본다)
+  assert.match(list, /settleBlock\(chosenRows, canWrite, MAX_RECEIPTS_PER_SETTLEMENT\)/, '쓰기 권한을 판정에 안 넘긴다')
+  assert.match(list, /disabled=\{settling \|\| settleBlocked !== null\} title=\{settleBlockTitle\(settleBlocked\)\}/, '단추를 안 끄거나 이유를 안 단다')
+  assert.match(list, /if \(b\.kind === 'readOnly'\) return EXPENSE_LIST\.readOnlyNote/, '권한 없음 이유를 안 보인다')
+  assert.match(list, /if \(settleBlocked \|\| settling\) return/, '꺼진 상태에서 눌러도 보낸다')
+  assert.match(read('lib/terms/expense-list.ts'), /settleSelected:/)
+  const filter = read('components/expense/receipts/receipt-filter.ts')
+  assert.match(filter, /if \(!canWrite\) return \{ kind: 'readOnly' \}/, '쓰기 권한 검사가 판정 맨 앞에 없다')
 })

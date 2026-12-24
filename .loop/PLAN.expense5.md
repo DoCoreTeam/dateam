@@ -63,7 +63,7 @@
 의존: I02
 
 ### I04 영수증 목록의 미생성 표시, 거르기, 골라서 정산서 만들기
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/components/expense/receipts/receipt-filter.ts, apps/web/components/expense/receipts/receipt-filter.test.ts, apps/web/components/expense/receipts/ReceiptsClient.tsx, apps/web/components/expense/receipts/receipt-columns.tsx, apps/web/components/expense/receipts/api.ts, apps/web/components/expense/receipts/receipts.module.css, apps/web/components/expense/receipts/receipts-access.test.ts, apps/web/lib/terms/expense-list.ts
 감사 기준:

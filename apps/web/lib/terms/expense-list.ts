@@ -49,7 +49,7 @@ export const EXPENSE_LIST = {
   noSettlement: '아직 정산서로 만들지 않은 영수증이라 받을 정산서가 없습니다',
   emptyTitle: '영수증 내역이 없습니다',
   emptyFiltered: '조건에 맞는 영수증이 없습니다',
-  emptyDesc: '영수증을 올려 정산서를 만들면 영수증이 여기에 쌓입니다',
+  emptyDesc: '영수증을 올려 저장하거나 정산서를 만들면 여기에 쌓입니다',
   loadError: '영수증 목록을 불러오지 못했습니다.',
   deleteConfirm: '이 영수증을 삭제할까요?',
   deleteBody: '정산서에서도 빠집니다. 마지막 영수증이면 그 정산 내역도 함께 지워집니다.',
@@ -66,6 +66,23 @@ export const EXPENSE_LIST = {
   readOnlyNote: '보기 권한만 있어 올리기, 고치기, 지우기를 할 수 없습니다. 필요하면 관리자에게 요청해 주세요.',
   readOnlyUploadTitle: '영수증을 올릴 권한이 없습니다',
   readOnlyUploadAction: '영수증 목록 보기',
+  /** 정산서 유무 거르기와 줄의 표지 */
+  settleTabs: '정산서 생성 여부',
+  settleAll: '정산서 전체',
+  settleMade: '생성됨',
+  settleUnmade: '미생성',
+  unsettledPill: '정산서 미생성',
+  /** 고른 미생성 영수증으로 정산서 만들기 */
+  settleSelected: '선택 정산서 만들기',
+  settleSelectedHint: '고른 영수증을 정산서 하나로 묶습니다',
+  settleBlockedSettled: (n: number) => `이미 정산서가 있는 영수증 ${n}건이 섞여 있습니다. 미생성 영수증만 골라 주세요`,
+  settleBlockedMissing: (n: number) => `지출내역이 빈 영수증 ${n}건이 있습니다. 지출내역을 채운 뒤 만들 수 있습니다`,
+  settleConfirm: (n: number) => `영수증 ${n}건으로 정산서를 만들까요?`,
+  settleConfirmBody: (won: string) => `합계 ${won}. 고른 영수증이 정산서 하나로 묶이고, 만든 뒤 엑셀과 ZIP 을 받을 수 있습니다.`,
+  settleRun: '정산서 만들기',
+  settleRunning: '정산서 만드는 중',
+  settleDone: (n: number, won: string) => `영수증 ${n}건, 합계 ${won}으로 정산서를 만들었습니다`,
+  settleFail: '정산서를 만들지 못했습니다.',
 } as const
 
 export const EXPENSE_EDIT = {
