@@ -54,7 +54,7 @@
 의존: I01
 
 ### I03 모델별 판독 시간 실측과 실제 판독 확인
-상태: 대기
+상태: 통과
 모드: 경량
 범위: .loop/PLAN.expense4.md
 감사 기준:
@@ -62,6 +62,11 @@
 - 실브라우저나 CLI 로 설정한 모델이 실제 판독 호출에 쓰인 것을 ai 사용 기록의 model 칸으로 확인
 - 설정은 실측 전 값으로 되돌림
 의존: I02
+실측 결과 (2026-12-24):
+- 원인: 공통 모델 gemini-3-flash-preview 가 할당량 초과(429)일 때 판독마다 503 을 내는 사슬 모델 넷을 거친 뒤 lite 가 받음
+- 같은 영수증 4장 직접 호출 평균: gemini-3.1-flash-lite 1378ms, gemini-3.5-flash-lite 1614ms, gemini-flash-lite-latest 2026ms, gemini-3.1-flash-lite-preview 2017ms, 채운 칸 수 네 모델 같음 (8/6/5/6), flash 계열 다섯은 그 시각 429 또는 503
+- 화면 실측: gemini-3.1-flash-lite 로 저장 뒤 판독 기록(ai_llm_calls, expense/receipt-ocr) model 칸 gemini-3.1-flash-lite, 지연 1487ms 1754ms, 공통 모델 따름 때 gemini-3-flash-preview 2391ms
+- 설정은 실측 뒤 칸 없음으로 원복, 수치 4/125/163 (163 은 실측 전부터)
 
 ## 종합 감사
 - (미작성)
