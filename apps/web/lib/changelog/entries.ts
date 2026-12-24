@@ -36,6 +36,15 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.127',
+    date: '2026-12-24',
+    title: '영수증을 검토할 때 원본이 먼저 크게 보이던 방식으로 돌아왔어요',
+    items: [
+      { kind: 'fix', emoji: '🖼️', headline: '줄을 열면 영수증 원본이 먼저 크게 보여요', detail: '원본을 누르거나 Esc 를 누르면 닫히고 지출내역 칸에 바로 입력할 수 있어요. Tab 으로 다음 칸, Cmd+Enter 로 저장하고 다음 줄로 넘어가면 다음 원본이 바로 떠요.' },
+      { kind: 'fix', emoji: '📶', headline: '연결이 끊겨 저장하지 못하면 알아보기 쉬운 안내가 나와요', detail: '영수증 목록, 리뷰, 정산 현황에서 영문 오류 대신 연결을 확인하고 다시 눌러 달라는 안내가 보여요.' },
+    ],
+  },
+  {
     version: '0.11.126',
     date: '2026-12-24',
     title: '영수증을 읽고 나면 지출내역 쓸 줄이 바로 열리고, 원본을 보면서 차례로 채울 수 있어요',
