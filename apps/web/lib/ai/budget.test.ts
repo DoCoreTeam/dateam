@@ -179,3 +179,63 @@ test('★ 받아 주는 줄조차 없으면 그때만 「모른다」다', () =>
   // 모르면 막지 않는다 — 그 규칙은 그대로다
   assert.equal(decideBudget(null, { usedToday: 9999, usedLastMinute: 9999, oldestInWindowIso: null }).allowed, true)
 })
+
+test('★ 예약 왕복이 느리면 기다리지 않고 null, 늦게 온 값은 놓을 수 있게 건넨다', async () => {
+  const { withinTimeout } = await import('./budget.ts')
+  let late: unknown = 'none'
+  const slow = new Promise<{ id: string }>((r) => setTimeout(() => r({ id: 'r9' }), 30))
+  const out = await withinTimeout(slow, 5, (v) => { late = v })
+  assert.equal(out, null, '느린 예약을 기다렸다')
+  await new Promise((r) => setTimeout(r, 40))
+  assert.deepEqual(late, { id: 'r9' }, '늦게 잡힌 예약을 못 놓는다')
+
+  let called = false
+  assert.deepEqual(await withinTimeout(Promise.resolve(1), 50, () => { called = true }), 1)
+  assert.equal(called, false)
+  await assert.rejects(withinTimeout(Promise.reject(new Error('x')), 50, () => {}), /x/)
+})
+
+test('★ 예약 잠금을 못 잡으면 한 번 다시 묻고, 그래도 못 잡으면 busy (메모리 셈으로 떨어지지 않는다)', async () => {
+  const { askReserveWithRetry, isLockBusy } = await import('./budget.ts')
+  const busy = { data: null, error: { code: '55P03', message: 'lock timeout' } }
+  const deadlock = { data: null, error: { code: '40P01', message: 'deadlock' } }
+  const ok = { data: { allowed: true }, error: null }
+  const other = { data: null, error: { code: '42883', message: 'function does not exist' } }
+  const seq = (...xs: unknown[]) => { let i = 0; const calls = { n: 0 }; return { calls, rpc: async () => { calls.n += 1; return xs[Math.min(i++, xs.length - 1)] as typeof ok } } }
+  const opts = { timeoutMs: 100, retryDelayMs: 1, onLate: () => {} }
+
+  const a = seq(busy, busy)
+  assert.equal(await askReserveWithRetry(a.rpc, opts), 'busy')
+  assert.equal(a.calls.n, 2, '다시 한 번 묻지 않았다')
+
+  const b = seq(deadlock, ok)
+  assert.deepEqual(await askReserveWithRetry(b.rpc, opts), ok, '교착 뒤 다시 물어 잡은 예약을 버렸다')
+
+  // 그 밖의 DB 오류는 몰린 것이 아니다. 답을 그대로 주고 부르는 쪽이 통과로 본다(막지 않음)
+  const c = seq(other)
+  assert.deepEqual(await askReserveWithRetry(c.rpc, opts), other)
+  assert.equal(c.calls.n, 1)
+  assert.equal(isLockBusy(other.error), false)
+  assert.equal(isLockBusy(null), false)
+})
+
+test('★ 몰려서 못 잡은 예약은 분당 한도 거절이고 몇 초 뒤에 풀린다', async () => {
+  const { budgetBusyDecision, BUDGET_BUSY_RETRY_SEC } = await import('./budget.ts')
+  const now = new Date('2026-12-24T03:00:00.000Z')
+  const d = budgetBusyDecision('ci/burst', now)
+  assert.equal(d.allowed, false)
+  if (d.allowed) return
+  assert.equal(d.reason, 'per_minute')
+  assert.match(d.message, /^AI 분당 한도 · /, '분당 한도와 같은 문구가 아니다')
+  assert.equal(Date.parse(d.retryAtIso) - now.getTime(), BUDGET_BUSY_RETRY_SEC * 1000)
+})
+
+test('★ 몰려서 다시 물었는데 시간을 넘기면 busy, 처음부터 느리면 null (막지 않음)', async () => {
+  const { askReserveWithRetry } = await import('./budget.ts')
+  const busy = { data: null, error: { code: '55P03' } }
+  const never = () => new Promise<typeof busy>(() => {})
+  const opts = { timeoutMs: 10, retryDelayMs: 1, onLate: () => {} }
+  let n = 0
+  assert.equal(await askReserveWithRetry(async () => (++n === 1 ? busy : never()), opts), 'busy')
+  assert.equal(await askReserveWithRetry(never, opts), null)
+})

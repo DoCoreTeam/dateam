@@ -109,38 +109,53 @@ async function streamChat(params: StreamChatParams): Promise<StreamChatResult> {
     }
   }
 
+  /*
+    어느 길로 나가든 끝을 알린다. 끝을 안 알리면 원장에 줄이 안 남고, 그 호출이 쥔 예산 예약이
+    만료까지 분당 창을 부풀린다. done 은 두 번 불려도 한 번만 적으므로 정상 경로의 기록은 그대로다
+  */
   try {
-    if (webSearch) onToolStatus?.('searching')
+    try {
+      if (webSearch) onToolStatus?.('searching')
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(body),
-      signal,
-    })
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify(body),
+        signal,
+      })
 
-    if (!res.ok || !res.body) {
-      const errorBody = await res.text().catch(() => '')
-      throw new Error(`Gemini API 오류 (${res.status}): ${errorBody.slice(0, 2000)}`)
-    }
+      if (!res.ok || !res.body) {
+        const errorBody = await res.text().catch(() => '')
+        throw new Error(`Gemini API 오류 (${res.status}): ${errorBody.slice(0, 2000)}`)
+      }
 
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    const parser = createSseParser()
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      const parser = createSseParser()
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      const events = parser.push(decoder.decode(value, { stream: true }))
-      for (const ev of events) {
-        const gc = ev as GeminiStreamChunk
-        if (gc.usageMetadata) {
-          usage = {
-            promptTokens: gc.usageMetadata.promptTokenCount ?? usage.promptTokens,
-            outputTokens: gc.usageMetadata.candidatesTokenCount ?? usage.outputTokens,
-            totalTokens: gc.usageMetadata.totalTokenCount ?? usage.totalTokens,
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const events = parser.push(decoder.decode(value, { stream: true }))
+        for (const ev of events) {
+          const gc = ev as GeminiStreamChunk
+          if (gc.usageMetadata) {
+            usage = {
+              promptTokens: gc.usageMetadata.promptTokenCount ?? usage.promptTokens,
+              outputTokens: gc.usageMetadata.candidatesTokenCount ?? usage.outputTokens,
+              totalTokens: gc.usageMetadata.totalTokenCount ?? usage.totalTokens,
+            }
+          }
+          harvestCitations(gc)
+          const delta = gc.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+          if (delta) {
+            text += delta
+            onDelta(delta)
           }
         }
+      }
+      for (const ev of parser.flush()) {
+        const gc = ev as GeminiStreamChunk
         harvestCitations(gc)
         const delta = gc.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
         if (delta) {
@@ -148,30 +163,23 @@ async function streamChat(params: StreamChatParams): Promise<StreamChatResult> {
           onDelta(delta)
         }
       }
-    }
-    for (const ev of parser.flush()) {
-      const gc = ev as GeminiStreamChunk
-      harvestCitations(gc)
-      const delta = gc.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-      if (delta) {
-        text += delta
-        onDelta(delta)
+      if (webSearch && !searchDone) onToolStatus?.('done')
+    } catch (err) {
+      if (webSearch && !searchDone) onToolStatus?.('done')
+      if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        // 사용자가 멈춘 것도 호출이다. 안 적으면 원장의 성공률이 실제보다 높아 보인다
+        await gate.done({ ok: true, inputTokens: usage.promptTokens, outputTokens: usage.outputTokens })
+        return { text, thinking: null, usage, stopped: true, citations }
       }
+      await gate.done({ ok: false, error: err instanceof Error ? err.message : String(err) })
+      throw err
     }
-    if (webSearch && !searchDone) onToolStatus?.('done')
-  } catch (err) {
-    if (webSearch && !searchDone) onToolStatus?.('done')
-    if (signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
-      // 사용자가 멈춘 것도 호출이다. 안 적으면 원장의 성공률이 실제보다 높아 보인다
-      await gate.done({ ok: true, inputTokens: usage.promptTokens, outputTokens: usage.outputTokens })
-      return { text, thinking: null, usage, stopped: true, citations }
-    }
-    await gate.done({ ok: false, error: err instanceof Error ? err.message : String(err) })
-    throw err
-  }
 
-  await gate.done({ ok: true, inputTokens: usage.promptTokens, outputTokens: usage.outputTokens })
-  return { text, thinking: null, usage, stopped: false, citations }
+    await gate.done({ ok: true, inputTokens: usage.promptTokens, outputTokens: usage.outputTokens })
+    return { text, thinking: null, usage, stopped: false, citations }
+  } finally {
+    await gate.done({ ok: false, error: 'stream_closed_without_done' })
+  }
 }
 
 async function listModels(apiKey: string): Promise<string[]> {

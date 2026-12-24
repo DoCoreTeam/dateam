@@ -5,7 +5,10 @@
 
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/server'
-import { decideBudget, toBudgetLimit, budgetKeysFor, pickLimit, type BudgetDecision } from './budget.ts'
+import {
+  decideBudget, toBudgetLimit, budgetKeysFor, pickLimit, BUDGET_RESERVATION_TTL_MS, askReserveWithRetry, budgetBusyDecision,
+  type BudgetDecision,
+} from './budget.ts'
 import { kstDateKey, kstWallToIso } from '../datetime/kst.ts'
 
 // 던지는 쪽이 이 모듈(서비스롤·server-only)을 안 끌어오게 규칙 계층에 두고 여기서 다시 낸다
@@ -13,9 +16,33 @@ export { BudgetDeniedError } from './budget.ts'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+/**
+ * 확인과 함께 받은 예약. 막혔거나 상한을 모르면 예약은 없다(`reservationId` null)
+ */
+export interface BudgetReservation {
+  decision: BudgetDecision
+  reservationId: string | null
+}
+
 /** 예산을 묻는 창구. 테스트는 가짜를 끼운다 */
 export interface BudgetGate {
-  check(feature: string, now?: Date): Promise<BudgetDecision>
+  /**
+   * **인스턴스를 넘어** 확인하고 그 자리에서 예약한다 (DB 함수 ai_budget_reserve, 마이그 338).
+   *
+   * 메모리 예약은 인스턴스 하나 안에서만 서로를 본다. 운영은 인스턴스가 여럿이라
+   * 다른 인스턴스로 들어온 같은 순간의 호출은 못 막는다. 그래서 확인과 예약을
+   * DB 한 트랜잭션에서 창구별 잠금 아래 한다.
+   *
+   * null 이면 이 길을 못 썼다는 뜻이다. 부르는 쪽은 `check` 로 떨어진다 (막지 않는다)
+   */
+  reserve?(feature: string, now?: Date): Promise<BudgetReservation | null>
+  /** 원장에 적힌 뒤 예약을 푼다. 실패해도 만료로 풀린다 */
+  release?(reservationId: string): Promise<void>
+  /**
+   * `pending` 는 이 인스턴스에서 확인을 통과했지만 아직 원장에 안 적힌 호출 수다.
+   * 원장은 끝난 호출만 세므로 동시에 온 호출끼리는 이 수로 서로를 본다 (guarded-call.ts 예약)
+   */
+  check(feature: string, now?: Date, pending?: number): Promise<BudgetDecision>
 }
 
 const MINUTE_MS = 60_000
@@ -41,7 +68,52 @@ const NOT_DENIED = 'error.is.null,error.not.like.ai_budget_denied*'
  */
 export function serverBudgetGate(): BudgetGate {
   return {
-    async check(feature: string, now: Date = new Date()): Promise<BudgetDecision> {
+    async reserve(feature: string, now: Date = new Date()): Promise<BudgetReservation | null> {
+      try {
+        const db = createAdminClient() as any
+        /*
+          상한 읽기와 확인과 예약을 **한 번 왕복**으로 한다. 이름 고르기 규칙(좁은 것부터)은
+          budgetKeysFor 가 순서로 넘기고 DB 가 그 순서대로 첫 줄을 쓴다.
+          느리면 기다리지 않는다. 예산 셈이 사용자의 일을 붙잡으면 관측 장치가 장애가 된다
+        */
+        const out = await reserveOnce(db, feature)
+        if (out === 'busy') {
+          console.error('[ai] 예산 예약 잠금이 몰림, 분당 한도로 거절', feature)
+          return { decision: budgetBusyDecision(feature, now), reservationId: null }
+        }
+        if (!out) return null
+        const { data, error } = out
+        if (error || !data || typeof data !== 'object') {
+          console.error('[ai] 예산 예약 실패', error?.message ?? '빈 응답')
+          return null
+        }
+        // 상한 줄이 없으면 null, 그때 decideBudget 은 통과다 (모르면 막지 않는다)
+        const limit = toBudgetLimit(data.limit)
+        const usage = {
+          usedToday: Number(data.used_today ?? 0),
+          usedLastMinute: Number(data.used_minute ?? 0),
+          oldestInWindowIso: typeof data.oldest_in_window === 'string' ? data.oldest_in_window : null,
+        }
+        const decision = decideBudget(limit, usage, now)
+        const reservationId = typeof data.reservation_id === 'string' ? data.reservation_id : null
+        // 두 판정이 갈리면(시계 차 같은) 받은 예약을 쥐고 있지 않는다
+        if (!decision.allowed && reservationId) await releaseQuietly(db, reservationId)
+        return { decision, reservationId: decision.allowed ? reservationId : null }
+      } catch (e) {
+        console.error('[ai] 예산 예약 실패', e instanceof Error ? e.message : e)
+        return null
+      }
+    },
+
+    async release(reservationId: string): Promise<void> {
+      try {
+        await releaseQuietly(createAdminClient() as any, reservationId)
+      } catch (e) {
+        console.error('[ai] 예약 해제 실패', e instanceof Error ? e.message : e)
+      }
+    },
+
+    async check(feature: string, now: Date = new Date(), pending: number = 0): Promise<BudgetDecision> {
       try {
         const db = createAdminClient() as any
 
@@ -92,9 +164,11 @@ export function serverBudgetGate(): BudgetGate {
         }
 
         const window = (minute.data ?? []) as { created_at: string }[]
+        // 아직 안 적힌 예약도 하루와 분당 양쪽에 센다. 나간 호출은 성공이든 실패든 한도를 쓴다
+        const reserved = Math.max(0, Math.floor(pending))
         return decideBudget(limit, {
-          usedToday: today.count ?? 0,
-          usedLastMinute: window.length,
+          usedToday: (today.count ?? 0) + reserved,
+          usedLastMinute: window.length + reserved,
           oldestInWindowIso: window[0]?.created_at ?? null,
         }, now)
       } catch (e) {
@@ -103,6 +177,38 @@ export function serverBudgetGate(): BudgetGate {
       }
     },
   }
+}
+
+/** 예약 왕복 한 번을 이보다 오래 기다리지 않는다. 넘으면 원장 셈(check)으로 떨어진다 */
+export const RESERVE_TIMEOUT_MS = 2_000
+/**
+ * 예약을 묻는다. 잠금을 못 잡으면 한 번 더 묻고 그래도 못 잡으면 'busy', 시간 초과는 null.
+ * 늦게라도 잡힌 예약은 쥐지 않고 놓는다
+ */
+function reserveOnce(db: any, feature: string): Promise<ReserveReply | 'busy' | null> {
+  return askReserveWithRetry<ReserveReply>(
+    () => db.rpc('ai_budget_reserve', {
+      p_surface: feature,
+      p_keys: budgetKeysFor(feature),
+      p_ttl_seconds: Math.ceil(BUDGET_RESERVATION_TTL_MS / 1000),
+    }),
+    {
+      timeoutMs: RESERVE_TIMEOUT_MS,
+      onLate: (late) => {
+        const id = late?.data?.reservation_id
+        if (typeof id === 'string') void releaseQuietly(db, id)
+      },
+    },
+  )
+}
+
+type ReserveReply = { data: any; error: { message?: string; code?: string } | null }
+
+
+/** 해제는 실패해도 만료로 풀린다. 사용자의 일을 막지 않게 오류는 적기만 한다 */
+async function releaseQuietly(db: any, reservationId: string): Promise<void> {
+  const { error } = await db.rpc('ai_budget_release', { p_id: reservationId })
+  if (error) console.error('[ai] 예약 해제 실패', error.message ?? error)
 }
 
 function emptyUsage() {

@@ -183,101 +183,106 @@ export async function POST(req: NextRequest) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const reader = gemini.body.getReader()
-      const decoder = new TextDecoder()
-      let buf = ''
-
+      // 어느 길로 끝나든 done 을 부른다. 안 부르면 원장에 줄이 안 남고 예산 예약이 만료까지 남는다 (done 은 두 번 불려도 한 번만 적는다)
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
+        const reader = gemini.body.getReader()
+        const decoder = new TextDecoder()
+        let buf = ''
 
-          buf += decoder.decode(value, { stream: true })
-          const lines = buf.split('\n')
-          buf = lines.pop() ?? ''
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
 
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue
-            const jsonStr = line.slice(6).trim()
-            if (!jsonStr) continue
+            buf += decoder.decode(value, { stream: true })
+            const lines = buf.split('\n')
+            buf = lines.pop() ?? ''
 
-            try {
-              const gc = JSON.parse(jsonStr) as {
-                candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
-                usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
-              }
-              if (gc.usageMetadata) usageMeta = gc.usageMetadata
-              const text = gc.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-              fullText += text
+            for (const line of lines) {
+              if (!line.startsWith('data: ')) continue
+              const jsonStr = line.slice(6).trim()
+              if (!jsonStr) continue
 
-              // answer 필드 텍스트 점진 추출
-              const markerIdx = fullText.indexOf('"answer":')
-              if (markerIdx !== -1) {
-                let qi = markerIdx + 9
-                while (qi < fullText.length && fullText[qi] !== '"') qi++
-                if (qi < fullText.length) {
-                  let raw = ''
-                  let i = qi + 1
-                  while (i < fullText.length) {
-                    if (fullText[i] === '\\' && i + 1 < fullText.length) {
-                      const nx = fullText[i + 1]
-                      if (nx === 'n') raw += '\n'
-                      else if (nx === '"') raw += '"'
-                      else if (nx === '\\') raw += '\\'
-                      else raw += nx
-                      i += 2
-                    } else if (fullText[i] === '"') {
-                      break
-                    } else {
-                      raw += fullText[i++]
+              try {
+                const gc = JSON.parse(jsonStr) as {
+                  candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>
+                  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
+                }
+                if (gc.usageMetadata) usageMeta = gc.usageMetadata
+                const text = gc.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+                fullText += text
+
+                // answer 필드 텍스트 점진 추출
+                const markerIdx = fullText.indexOf('"answer":')
+                if (markerIdx !== -1) {
+                  let qi = markerIdx + 9
+                  while (qi < fullText.length && fullText[qi] !== '"') qi++
+                  if (qi < fullText.length) {
+                    let raw = ''
+                    let i = qi + 1
+                    while (i < fullText.length) {
+                      if (fullText[i] === '\\' && i + 1 < fullText.length) {
+                        const nx = fullText[i + 1]
+                        if (nx === 'n') raw += '\n'
+                        else if (nx === '"') raw += '"'
+                        else if (nx === '\\') raw += '\\'
+                        else raw += nx
+                        i += 2
+                      } else if (fullText[i] === '"') {
+                        break
+                      } else {
+                        raw += fullText[i++]
+                      }
+                    }
+                    // 흐르는 중이라 반쪽 자리표가 올 수 있다 — 그 앞에서 끊고 되돌린다
+                    const shown = gemini.unmaskStreaming(raw)
+                    if (shown.length > lastAnswerLen) {
+                      const chunk = shown.slice(lastAnswerLen)
+                      lastAnswerLen = shown.length
+                      controller.enqueue(encoder.encode(`data: ${JSON.stringify({ chunk })}\n\n`))
                     }
                   }
-                  // 흐르는 중이라 반쪽 자리표가 올 수 있다 — 그 앞에서 끊고 되돌린다
-                  const shown = gemini.unmaskStreaming(raw)
-                  if (shown.length > lastAnswerLen) {
-                    const chunk = shown.slice(lastAnswerLen)
-                    lastAnswerLen = shown.length
-                    controller.enqueue(encoder.encode(`data: ${JSON.stringify({ chunk })}\n\n`))
-                  }
                 }
-              }
-            } catch { /* skip malformed chunk */ }
+              } catch { /* skip malformed chunk */ }
+            }
           }
+        } catch (err) {
+          console.error('[db-chat] stream error:', err)
         }
-      } catch (err) {
-        console.error('[db-chat] stream error:', err)
-      }
 
-      // 최종 JSON 파싱 → done 이벤트
-      try {
-        const parsed: ChatResponse = JSON.parse(gemini.unmask(fullText))
-        await gemini.done({
-          ok: true,
-          inputTokens: usageMeta.promptTokenCount ?? null,
-          outputTokens: usageMeta.candidatesTokenCount ?? null,
-        })
-        logTokenUsage({
-          userId: user.id,
-          feature: 'gpu-db-chat',
-          model: config.model,
-          promptTokens: usageMeta.promptTokenCount ?? 0,
-          outputTokens: usageMeta.candidatesTokenCount ?? 0,
-          totalTokens: usageMeta.totalTokenCount ?? 0,
-        })
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({
-          done: true,
-          answer: typeof parsed.answer === 'string' ? parsed.answer : '',
-          data: Array.isArray(parsed.data) ? parsed.data : [],
-          source_tables: Array.isArray(parsed.source_tables) ? parsed.source_tables : [],
-          found: parsed.found === true,
-        })}\n\n`))
-      } catch {
-        // 여기서도 적는다 — 실패한 호출이 원장에서 빠지면 성공률이 실제보다 높아 보인다
-        await gemini.done({ ok: false, error: '응답 파싱 실패' })
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, error: 'AI 응답 파싱 실패' })}\n\n`))
-      }
+        // 최종 JSON 파싱 → done 이벤트
+        try {
+          const parsed: ChatResponse = JSON.parse(gemini.unmask(fullText))
+          await gemini.done({
+            ok: true,
+            inputTokens: usageMeta.promptTokenCount ?? null,
+            outputTokens: usageMeta.candidatesTokenCount ?? null,
+          })
+          logTokenUsage({
+            userId: user.id,
+            feature: 'gpu-db-chat',
+            model: config.model,
+            promptTokens: usageMeta.promptTokenCount ?? 0,
+            outputTokens: usageMeta.candidatesTokenCount ?? 0,
+            totalTokens: usageMeta.totalTokenCount ?? 0,
+          })
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({
+            done: true,
+            answer: typeof parsed.answer === 'string' ? parsed.answer : '',
+            data: Array.isArray(parsed.data) ? parsed.data : [],
+            source_tables: Array.isArray(parsed.source_tables) ? parsed.source_tables : [],
+            found: parsed.found === true,
+          })}\n\n`))
+        } catch {
+          // 여기서도 적는다 — 실패한 호출이 원장에서 빠지면 성공률이 실제보다 높아 보인다
+          await gemini.done({ ok: false, error: '응답 파싱 실패' })
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ done: true, error: 'AI 응답 파싱 실패' })}\n\n`))
+        }
 
-      controller.close()
+        controller.close()
+      } finally {
+        await gemini.done({ ok: false, error: 'stream_closed_without_done' })
+      }
     },
   })
 

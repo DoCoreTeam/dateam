@@ -95,11 +95,11 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (o: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(o)}\n\n`))
+      let gemini: Awaited<ReturnType<typeof guardedGeminiStream>> | null = null
       try {
         send({ type: 'members', members: input.map((m) => ({ name: m.name, rank: m.rank, category: m.category })) })
 
         // 작성자 이름과 보고 본문이 그대로 나간다 — 관문이 가리고 묶음마다 되돌린다
-        let gemini: Awaited<ReturnType<typeof guardedGeminiStream>>
         try {
           gemini = await guardedGeminiStream({
             prompt: `${HYBRID_PROMPT}\n\n입력(작성자 직급→이름 순 정렬됨):\n${JSON.stringify(input, null, 2)}`,
@@ -150,8 +150,12 @@ export async function POST(req: NextRequest) {
         send({ type: 'done', count: merged.length })
         controller.close()
       } catch (e) {
+        await gemini?.done({ ok: false, error: e instanceof Error ? e.message : '취합 실패' })
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', message: e instanceof Error ? e.message : '취합 실패' })}\n\n`))
         controller.close()
+      } finally {
+        // 어느 길로 끝나든 done 을 부른다. 안 부르면 원장에 줄이 안 남고 예산 예약이 만료까지 남는다 (done 은 두 번 불려도 한 번만 적는다)
+        await gemini?.done({ ok: false, error: 'stream_closed_without_done' })
       }
     },
   })

@@ -39,7 +39,7 @@
 의존: 없음
 
 ### I02 동시 호출이 AI 분당 한도를 넘지 않게
-상태: 대기
+상태: 통과
 모드: 중량
 범위: apps/web/lib/ai/budget.ts, apps/web/lib/ai/budget.test.ts, apps/web/lib/ai/budget-gate.ts, apps/web/lib/policy/ai-budget-gate.test.ts, apps/web/lib/ai-chat/providers/gemini.ts, apps/web/app/api/reports/aggregate-stream/route.ts, apps/web/app/api/ai/analyze-work/route.ts, apps/web/app/api/pricing/gpu/db-chat/route.ts, supabase/migrations/338_ai_budget_reservations.sql, supabase/migrations/339_ai_budget_reservation_release.sql, supabase/migrations/340_ai_budget_reserve_skip_locked.sql
 감사 기준:

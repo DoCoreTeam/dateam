@@ -39,6 +39,7 @@ const NOT_A_LANE = new Set([
   'setBudgetGateForTest',  // 시험이 가짜 창구를 끼운다
   'resolveBudgetGate',     // 묻는 창구를 내어 주는 자리 자체다
   'unmaskStreaming',       // 이미 받은 글자에서 자리표만 되돌린다
+  'reserveBudgetSlot',     // 묻고 예약하는 자리 자체다. askBudget 과 RFP 관문이 이것을 부른다
 ])
 
 function bodyOf(src: string, name: string): string {
@@ -117,13 +118,14 @@ test('★ 거절은 원장에 남고 전송 기록에는 안 남는다', () => {
 })
 
 test('★ RFP 관문도 같은 창구에서 받아 간다', () => {
-  assert.match(rfp, /resolveBudgetGate\s*\(\)/, 'RFP 관문이 예산을 안 묻는다')
+  assert.match(rfp, /reserveBudgetSlot\s*\(/, 'RFP 관문이 예산을 안 묻거나 예약 없이 확인만 한다')
+  assert.ok(!/\.check\s*\(/.test(rfp), 'RFP 관문이 check 를 직접 부른다. 예약을 안 거치면 동시 호출이 한도를 넘긴다')
   // 자기 창구를 따로 만들면 끼워 넣은 가짜가 한쪽에만 들어가고, 그 틈이 곧 새는 길이 된다
   assert.ok(
     !/serverBudgetGate/.test(rfp),
     'RFP 관문이 세는 모듈을 직접 끌어온다. 창구는 guarded-call 한 곳에서만 고른다',
   )
-  const at = rfp.indexOf('resolveBudgetGate')
+  const at = rfp.indexOf('reserveBudgetSlot(')
   const callAt = rfp.indexOf('callGateway(')
   assert.ok(at < callAt, '모델을 두드린 뒤에 묻는다. 예산이 없으면 어느 모델로 가든 결과가 같다')
 })
@@ -304,4 +306,119 @@ test('★ 사용량을 셀 때 거절 줄은 빼고 오류 없는 줄은 남긴�
   const counts = src.split(".from('ai_llm_calls')").slice(1)
   assert.equal(counts.length, 2, '하루 셈과 분당 창 두 자리')
   for (const q of counts) assert.ok(q.slice(0, 200).includes('.or(NOT_DENIED)'), '거절 줄을 빼지 않는 셈이 있다')
+})
+
+/*
+  인스턴스를 넘는 예약 (마이그 338)
+
+  메모리 예약은 인스턴스 하나 안에서만 서로를 본다. 운영은 인스턴스가 여럿이라
+  다른 인스턴스로 같은 순간에 온 호출은 못 막았다. 그래서 확인과 예약을 DB 한 트랜잭션에서
+  창구별 잠금 아래 한다. 아래는 그 길이 실제로 묶여 있는지를 본다.
+*/
+test('★ 묻는 자리가 DB 예약을 먼저 쓰고, 못 쓸 때만 메모리 예약으로 떨어진다', () => {
+  assert.match(bodyOf(guarded, 'askBudget'), /reserveBudgetSlot\(/, 'askBudget 이 예약 경로를 안 거친다')
+  const slot = bodyOf(guarded, 'reserveBudgetSlot')
+  const reserveAt = slot.indexOf('gate.reserve(')
+  const checkAt = slot.indexOf('gate.check(')
+  assert.ok(reserveAt >= 0, 'DB 예약을 안 부른다')
+  assert.ok(checkAt > reserveAt, '원장 셈(check)이 DB 예약보다 먼저다. 그러면 인스턴스를 넘는 호출을 못 본다')
+  assert.match(bodyOf(gate, 'serverBudgetGate'), /reserveOnce\(/, '세는 창구가 DB 예약을 안 묻는다')
+  assert.match(bodyOf(gate, 'reserveOnce'), /rpc\('ai_budget_reserve'/, '세는 창구가 DB 예약 함수를 안 부른다')
+  assert.match(gate, /rpc\('ai_budget_release'/, '예약을 안 푼다')
+})
+
+test('★ 예약 표와 함수가 잠겨 있다, 서비스롤만 부른다', () => {
+  const mig = readFileSync(join(WEB, '..', '..', 'supabase/migrations/338_ai_budget_reservations.sql'), 'utf8')
+  assert.match(mig, /alter table public\.ai_budget_reservations enable row level security/i, '예약 표 RLS 를 같은 판에서 안 켠다')
+  assert.ok(!/create policy/i.test(mig), '예약 표에 정책을 열었다. 서비스롤만 쓰는 표다')
+  assert.match(mig, /revoke all on table public\.ai_budget_reservations from public, anon, authenticated/i)
+  for (const fn of ['ai_budget_reserve', 'ai_budget_release']) {
+    assert.match(mig, new RegExp(`revoke execute on function public\\.${fn}\\([^)]*\\) from public, anon, authenticated`, 'i'), `${fn} 실행 권한이 익명에게 남는다`)
+    assert.match(mig, new RegExp(`grant execute on function public\\.${fn}\\([^)]*\\) to service_role`, 'i'))
+  }
+  assert.ok(!/security definer/i.test(mig), '정의자 권한으로 돈다. 서비스롤만 부르므로 호출자 권한이면 된다')
+  assert.equal([...mig.matchAll(/set search_path = public, pg_temp/gi)].length, 2, '함수 search_path 가 안 박혔다')
+  // 세는 조건이 게이트(NOT_DENIED)와 같아야 DB 예약과 원장 셈이 같은 수를 낸다
+  assert.equal([...mig.matchAll(/error is null or error not like 'ai_budget_denied%'/g)].length, 2)
+  assert.match(mig, /pg_advisory_xact_lock\(hashtext\('ai_budget:' \|\| p_surface\)\)/, '창구별 잠금이 없다')
+})
+
+test('★ 원장 줄이 예약을 같은 트랜잭션에서 지운다, 예약은 한 번 왕복이고 오래 안 기다린다 (마이그 339)', () => {
+  const mig = readFileSync(join(WEB, '..', '..', 'supabase/migrations/339_ai_budget_reservation_release.sql'), 'utf8')
+  assert.match(mig, /add column if not exists budget_reservation_id uuid/i)
+  assert.match(mig, /after insert on public\.ai_llm_calls[\s\S]*?when \(new\.budget_reservation_id is not null\)/i, '원장 줄이 예약을 안 지운다')
+  // 번호로 지운다. 가장 오래된 것을 지우면 남의 예약이 사라진다
+  assert.match(mig, /delete from public\.ai_budget_reservations where id = new\.budget_reservation_id/i)
+  assert.ok(!/security definer/i.test(mig), '정의자 권한 함수가 생겼다')
+  assert.equal([...mig.matchAll(/set search_path = public, pg_temp/gi)].length, 2, '함수 search_path 가 안 박혔다')
+  assert.match(mig, /set lock_timeout = '1s'/i, '예약 함수가 잠금을 끝없이 기다린다')
+  assert.match(mig, /delete from public\.ai_budget_reservations where expires_at <= v_now;/i, '지난 예약을 창구마다만 치운다')
+  assert.match(mig, /revoke execute on function public\.ai_budget_reserve\(text, text\[\], int\) from public, anon, authenticated/i)
+  assert.match(mig, /revoke execute on function public\.ai_budget_release_on_ledger\(\) from public, anon, authenticated/i)
+  assert.ok(!/raise exception/i.test(mig), '한도가 없을 때 예외로 막는다. 모르면 통과다')
+
+  assert.match(gate, /askReserveWithRetry[\s\S]{0,400}?timeoutMs: RESERVE_TIMEOUT_MS/, '예약 왕복에 시간 제한이 없다')
+  assert.match(gate, /p_keys: budgetKeysFor\(feature\)/, '상한 읽기와 예약이 왕복 둘로 갈렸다')
+})
+
+test('★ 예약 해제는 기다려 부르고, 갈래는 예약을 실은 원장으로 적는다', () => {
+  assert.ok(!/void gate\.release/.test(guarded), '해제를 안 기다린다. 서버리스에서 사라진다')
+  assert.ok(!/(^|[^\w.])release\(\)/m.test(guarded.replace(/await release\(\)/g, '')), '기다리지 않는 release() 가 남았다')
+  for (const fn of lanes()) {
+    const body = bodyOf(guarded, fn)
+    const after = body.slice(body.indexOf('askBudget'))
+    assert.ok(!/\bledger\.recordCall\(/.test(after), `${fn} 이 예약 번호 없는 원장으로 적는다`)
+  }
+})
+
+/**
+ * 흐름 갈래(beginGuardedCall, guardedGeminiStream)를 직접 쓰는 곳. 흐름이 끊기거나 던지면
+ * done 이 빠지고, 그러면 원장에 줄이 안 남고 예산 예약이 만료까지 분당 창을 부풀린다.
+ * 그래서 이 자리들은 finally 에서 done 을 한 번 더 부른다(done 은 두 번 불려도 한 번만 적는다)
+ */
+const STREAM_LANE_USERS: readonly [file: string, handle: string][] = [
+  ['lib/ai-chat/providers/gemini.ts', 'gate'],
+  ['app/api/reports/aggregate-stream/route.ts', 'gemini'],
+  ['app/api/ai/analyze-work/route.ts', 'gemini'],
+  ['app/api/pricing/gpu/db-chat/route.ts', 'gemini'],
+]
+
+test('★ 흐름 갈래를 쓰는 곳은 어느 길로 끝나든 finally 에서 done 을 부른다', () => {
+  for (const [rel, handle] of STREAM_LANE_USERS) {
+    const src = strip(readFileSync(join(WEB, rel), 'utf8'))
+    assert.match(src, /\b(?:beginGuardedCall|guardedGeminiStream)\s*\(/, `${rel} 이 흐름 갈래를 안 쓴다. 목록이 낡았다`)
+    assert.match(
+      src,
+      new RegExp(`finally\\s*\\{\\s*await ${handle}\\??\\.done\\(`),
+      `${rel}: 흐름이 끊기거나 던지면 done 이 안 불려 예약이 만료까지 남는다`,
+    )
+  }
+})
+
+test('★ 트레이딩 지식 호출은 흐름 갈래를 직접 안 연다, done 은 부르는 호출기가 맡는다', () => {
+  // callGeminiText(lib/ai/gemini-call.ts) 와 callCompatibleText 가 갈래를 열고 닫는다.
+  // 여기서 직접 열면 위 목록에 넣고 finally done 을 둬야 한다
+  const src = strip(readFileSync(join(WEB, 'lib/trading/knowledge/ai-call.ts'), 'utf8'))
+  assert.ok(!/\b(?:beginGuardedCall|guardedGeminiStream)\s*\(/.test(src), '트레이딩 지식 호출이 흐름 갈래를 직접 연다')
+  assert.match(src, /callGeminiText\(/)
+})
+
+test('★ 예약 잠금이 몰리면 분당 한도로 거절하고, 그 밖의 DB 오류는 막지 않는다 (마이그 340)', () => {
+  const reserveBody = gate.slice(gate.indexOf('async reserve('), gate.indexOf('async release('))
+  assert.match(reserveBody, /=== 'busy'\)\s*\{[\s\S]{0,200}?budgetBusyDecision\(/, '몰렸을 때 거절하지 않는다. 메모리 셈으로 떨어지면 몰릴수록 한도가 풀린다')
+  assert.match(reserveBody, /if \(error \|\| !data[^)]*\)\s*\{[\s\S]{0,120}?return null/, '그 밖의 DB 오류를 통과(null)로 안 본다')
+  assert.match(budget, /LOCK_BUSY_CODES = new Set\(\['55P03', '40P01'\]\)/)
+
+  const mig = readFileSync(join(WEB, '..', '..', 'supabase/migrations/340_ai_budget_reserve_skip_locked.sql'), 'utf8')
+  assert.match(mig, /for update skip locked/i, '지난 예약 청소가 남의 줄을 기다린다. 창구끼리 교착할 수 있다')
+  assert.match(mig, /set lock_timeout = '1s'/i)
+  assert.match(mig, /set search_path = public, pg_temp/i)
+  assert.ok(!/security definer/i.test(mig))
+  assert.match(mig, /revoke execute on function public\.ai_budget_reserve\(text, text\[\], int\) from public, anon, authenticated/i)
+  assert.match(mig, /notify pgrst, 'reload schema'/i, 'PostgREST 가 339 의 새 칸을 모른다')
+})
+
+test('★ RFP 관문은 폴백 중에 예약을 안 놓는다, 사슬이 끝난 뒤 푼다', () => {
+  assert.ok(!/budget_reservation_id/.test(rfp), 'RFP 원장 줄이 예약을 지운다. 뒤 모델 호출이 진행 중으로 안 세어진다')
+  assert.match(rfp, /finally\s*\{[\s\S]{0,200}?await release\(\)/, 'RFP 관문이 사슬이 끝난 뒤 예약을 안 푼다')
 })

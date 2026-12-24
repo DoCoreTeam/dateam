@@ -165,107 +165,112 @@ export async function POST(req: NextRequest) {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const reader = gemini.body.getReader()
+      // 어느 길로 끝나든 done 을 부른다. 안 부르면 원장에 줄이 안 남고 예산 예약이 만료까지 남는다 (done 은 두 번 불려도 한 번만 적는다)
+      try {
+        const reader = gemini.body.getReader()
 
-      const decoder = new TextDecoder()
-      let buffer = ''
+        const decoder = new TextDecoder()
+        let buffer = ''
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
 
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n')
-        buffer = lines.pop() ?? ''
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() ?? ''
 
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue
-          const jsonStr = line.slice(6).trim()
-          if (!jsonStr || jsonStr === '[DONE]') continue
-          try {
-            const chunk = JSON.parse(jsonStr) as {
-              candidates?: { content?: { parts?: { text?: string }[] } }[]
-              usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
-            }
-            const chunkText = chunk.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
-            fullText += chunkText
-            if (chunk.usageMetadata) {
-              promptTokens = chunk.usageMetadata.promptTokenCount ?? promptTokens
-              outputTokens = chunk.usageMetadata.candidatesTokenCount ?? outputTokens
-              totalTokens = chunk.usageMetadata.totalTokenCount ?? totalTokens
-            }
-
-            const ndjsonLines = fullText.split('\n')
-            fullText = ndjsonLines.pop() ?? ''
-
-            for (const ndjsonLine of ndjsonLines) {
-              // 자리표는 **모인 줄**에 되돌린다 — 조각 경계에 걸리면 반쪽만 바뀐다
-              const trimmed = gemini.unmask(ndjsonLine.trim())
-              if (!trimmed) continue
-              try {
-                const item = JSON.parse(trimmed) as ParsedWorkItem
-                collectedItems.push({ status: item.status, confidence: item.confidence })
-
-                // 표기가 흔들려도 찾는다(㈜·공백·대소문자). 여럿이면 안 붙인다 — 틀린 회사보다 낫다
-                item.accountId = matchByName(item.accountName, accountList).matched?.id ?? null
-                item.contactId = matchByName(item.contactName, contactList).matched?.id ?? null
-
-                // origin_group_id와 prompt 버전 정보를 클라이언트로 전달
-                const enriched = {
-                  ...item,
-                  originGroupId: originGroupId,
-                  promptVersion: promptResult.version,
-                  originalInput: text,
-                  // 하위 호환: scheduledDate 필드 유지
-                  scheduledDate: item.targetDate,
-                }
-
-                controller.enqueue(encoder.encode(`data: ${JSON.stringify(enriched)}\n\n`))
-              } catch {
-                // incomplete JSON
+          for (const line of lines) {
+            if (!line.startsWith('data: ')) continue
+            const jsonStr = line.slice(6).trim()
+            if (!jsonStr || jsonStr === '[DONE]') continue
+            try {
+              const chunk = JSON.parse(jsonStr) as {
+                candidates?: { content?: { parts?: { text?: string }[] } }[]
+                usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number }
               }
+              const chunkText = chunk.candidates?.[0]?.content?.parts?.[0]?.text ?? ''
+              fullText += chunkText
+              if (chunk.usageMetadata) {
+                promptTokens = chunk.usageMetadata.promptTokenCount ?? promptTokens
+                outputTokens = chunk.usageMetadata.candidatesTokenCount ?? outputTokens
+                totalTokens = chunk.usageMetadata.totalTokenCount ?? totalTokens
+              }
+
+              const ndjsonLines = fullText.split('\n')
+              fullText = ndjsonLines.pop() ?? ''
+
+              for (const ndjsonLine of ndjsonLines) {
+                // 자리표는 **모인 줄**에 되돌린다 — 조각 경계에 걸리면 반쪽만 바뀐다
+                const trimmed = gemini.unmask(ndjsonLine.trim())
+                if (!trimmed) continue
+                try {
+                  const item = JSON.parse(trimmed) as ParsedWorkItem
+                  collectedItems.push({ status: item.status, confidence: item.confidence })
+
+                  // 표기가 흔들려도 찾는다(㈜·공백·대소문자). 여럿이면 안 붙인다 — 틀린 회사보다 낫다
+                  item.accountId = matchByName(item.accountName, accountList).matched?.id ?? null
+                  item.contactId = matchByName(item.contactName, contactList).matched?.id ?? null
+
+                  // origin_group_id와 prompt 버전 정보를 클라이언트로 전달
+                  const enriched = {
+                    ...item,
+                    originGroupId: originGroupId,
+                    promptVersion: promptResult.version,
+                    originalInput: text,
+                    // 하위 호환: scheduledDate 필드 유지
+                    scheduledDate: item.targetDate,
+                  }
+
+                  controller.enqueue(encoder.encode(`data: ${JSON.stringify(enriched)}\n\n`))
+                } catch {
+                  // incomplete JSON
+                }
+              }
+            } catch {
+              // skip unparseable chunk
             }
+          }
+        }
+
+        if (fullText.trim()) {
+          try {
+            const item = JSON.parse(gemini.unmask(fullText.trim())) as ParsedWorkItem
+            collectedItems.push({ status: item.status, confidence: item.confidence })
+            if (item.accountName) {
+  item.accountId = matchByName(item.accountName, accountList).matched?.id ?? null
+              item.contactId = matchByName(item.contactName, contactList).matched?.id ?? null
+              item.contactId = null
+            }
+            const enriched = {
+              ...item,
+              originGroupId: originGroupId,
+              promptVersion: promptResult.version,
+              originalInput: text,
+              scheduledDate: item.targetDate,
+            }
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(enriched)}\n\n`))
           } catch {
-            // skip unparseable chunk
+            // ignore
           }
         }
+
+        logTokenUsage({
+          userId: user.id,
+          feature: 'daily-ai-save',
+          model,
+          promptTokens,
+          outputTokens,
+          totalTokens,
+        })
+        // 흐름이 끝났다. 이때 적지 않으면 이 호출은 원장에 안 남는다
+        await gemini.done({ ok: true, inputTokens: promptTokens, outputTokens })
+
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        controller.close()
+      } finally {
+        await gemini.done({ ok: false, error: 'stream_closed_without_done' })
       }
-
-      if (fullText.trim()) {
-        try {
-          const item = JSON.parse(gemini.unmask(fullText.trim())) as ParsedWorkItem
-          collectedItems.push({ status: item.status, confidence: item.confidence })
-          if (item.accountName) {
-item.accountId = matchByName(item.accountName, accountList).matched?.id ?? null
-            item.contactId = matchByName(item.contactName, contactList).matched?.id ?? null
-            item.contactId = null
-          }
-          const enriched = {
-            ...item,
-            originGroupId: originGroupId,
-            promptVersion: promptResult.version,
-            originalInput: text,
-            scheduledDate: item.targetDate,
-          }
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(enriched)}\n\n`))
-        } catch {
-          // ignore
-        }
-      }
-
-      logTokenUsage({
-        userId: user.id,
-        feature: 'daily-ai-save',
-        model,
-        promptTokens,
-        outputTokens,
-        totalTokens,
-      })
-      // 흐름이 끝났다. 이때 적지 않으면 이 호출은 원장에 안 남는다
-      await gemini.done({ ok: true, inputTokens: promptTokens, outputTokens })
-
-      controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-      controller.close()
 
       // D-2/D-8 자가학습: 사용 직후 결정적 품질신호 적재 + 누적 degraded 시 자가조정(롤백/합성).
       //   응답 스트림은 이미 닫혔으므로 사용자 지연 없음. 실패는 비치명.

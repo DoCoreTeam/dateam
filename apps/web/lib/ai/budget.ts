@@ -64,6 +64,97 @@ export type BudgetDecision =
  * 이 줄이 없으면 상한 표에 이름이 없는 창구는 그냥 통과한다. 실측 2026-09-20:
  * 창구 마흔하나 중 서른둘이 그 상태였다 — 상한을 켜 놨다고 생각한 동안 대부분이 무제한이었다.
  */
+/**
+ * 끝을 못 알린 예산 예약이 저절로 빠지는 시간.
+ *
+ * 가장 긴 AI 창구의 제한 시간(라우트 maxDuration 최댓값 300초)보다 길게 둔다.
+ * 짧으면 오래 흐르는 호출이 아직 도는 동안 예약이 빠져 그 호출이 안 세어진다.
+ * 정상 경로의 예약은 원장 줄이 들어갈 때 DB 가 바로 지우므로(마이그 339) 이 시간은 사고 때만 쓰인다
+ */
+export const BUDGET_RESERVATION_TTL_MS = 6 * 60_000
+
+/**
+ * 시간 안에 오면 그 값, 넘으면 null. 넘긴 뒤에 온 값은 `onLate` 가 받는다(실패면 null).
+ *
+ * 예산 셈은 관측 장치다. 느린 DB 왕복이 사용자의 호출을 붙잡으면 관측 장치가 장애가 된다.
+ * 늦게 잡힌 예약을 놓을 수 있게 늦은 값을 버리지 않고 건넨다
+ */
+export async function withinTimeout<T>(
+  p: PromiseLike<T>,
+  ms: number,
+  onLate: (late: T | null) => void,
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let timedOut = false
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => { timedOut = true; resolve(null) }, ms)
+  })
+  const settled = Promise.resolve(p).then(
+    (v) => { if (timedOut) onLate(v); return v },
+    (e: unknown) => { if (timedOut) { onLate(null); return null } throw e },
+  )
+  try {
+    return await Promise.race([settled, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 예약 잠금이 몰려 못 잡았을 때 다시 해 보라고 할 시간 */
+export const BUDGET_BUSY_RETRY_SEC = 5
+
+/**
+ * 예약 잠금을 못 잡았을 때의 판정. **분당 한도 거절**로 본다.
+ *
+ * 한도 줄은 예약 함수 안에서 읽으므로 이때는 모른다. 그래서 `usedToday`·`dailyLimit` 는 0 이다.
+ * 이 두 값을 화면에 띄우는 곳은 없다(실측 2026-12-24: 거절 판정을 받는 쪽은 사유와 문구와 풀리는 시각만 쓴다).
+ * 문구에도 숫자를 넣지 않는다. 0/0 처럼 틀린 숫자를 보이는 것보다 낫다
+ *
+ * 잠금을 못 잡는 것은 같은 창구에 호출이 몰렸다는 뜻이다. 그때 통과시키거나 이 서버의 메모리 셈으로
+ * 떨어지면 몰릴수록 한도가 풀린다(2차 보안 리뷰 MEDIUM 1). DB 를 아예 못 읽는 것과는 다르다,
+ * 그쪽은 지금처럼 막지 않는다
+ */
+export function budgetBusyDecision(feature: string, now: Date = new Date()): BudgetDecision {
+  return {
+    allowed: false,
+    reason: 'per_minute',
+    message: `AI 분당 한도 · ${budgetFeaturePrefix(feature)}요청이 몰렸습니다, ${BUDGET_BUSY_RETRY_SEC}초 뒤에 다시 됩니다.`,
+    retryAtIso: new Date(now.getTime() + BUDGET_BUSY_RETRY_SEC * 1000).toISOString(),
+    usedToday: 0,
+    dailyLimit: 0,
+  }
+}
+
+/** 잠금 대기 실패(lock_timeout)와 교착. 이것만 「몰렸다」로 본다 */
+const LOCK_BUSY_CODES = new Set(['55P03', '40P01'])
+/** 잠금을 못 잡았을 때 다시 묻기 전에 쉬는 시간 */
+export const RESERVE_BUSY_RETRY_DELAY_MS = 150
+
+/** 몰려서 못 잡았는지. 그 밖의 오류는 「못 읽음」이고 막지 않는다 */
+export function isLockBusy(error: { code?: string } | null | undefined): boolean {
+  return !!error?.code && LOCK_BUSY_CODES.has(error.code)
+}
+
+/**
+ * 예약 왕복. 잠금을 못 잡으면(55P03, 40P01) 짧게 쉬고 한 번 더 묻는다.
+ * 그래도 못 잡거나 다시 물은 것이 시간을 넘기면 'busy', 처음 물은 것이 시간을 넘기면 null,
+ * 그 밖에는 받은 답을 그대로 준다
+ * (그 밖의 오류를 어떻게 볼지는 부르는 쪽이 정한다, 지금은 막지 않음)
+ */
+export async function askReserveWithRetry<T extends { error: { code?: string } | null }>(
+  rpc: () => PromiseLike<T>,
+  opts: { timeoutMs: number; retryDelayMs?: number; onLate: (late: T | null) => void },
+): Promise<T | 'busy' | null> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const out = await withinTimeout(rpc(), opts.timeoutMs, opts.onLate)
+    // 처음부터 느리면 「못 읽음」이라 막지 않는다. 몰린 뒤 다시 물었는데 느리면 여전히 몰린 것이다
+    if (!out) return attempt === 0 ? null : 'busy'
+    if (!isLockBusy(out.error)) return out
+    if (attempt === 0) await new Promise((r) => setTimeout(r, opts.retryDelayMs ?? RESERVE_BUSY_RETRY_DELAY_MS))
+  }
+  return 'busy'
+}
+
 export const BUDGET_FALLBACK_KEY = '*'
 
 /**
