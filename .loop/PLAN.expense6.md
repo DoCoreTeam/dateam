@@ -1,6 +1,6 @@
 # PLAN newAX: 알려 드리기만 한 문제를 고쳐 없애기
 플랜 ID: P0196
-플랜 버전: v0.2.1
+플랜 버전: v0.2.3
 상태: 진행중
 지시: ins_0650
 목표 버전: v0.11.126
@@ -84,9 +84,9 @@
 의존: 없음
 
 ### I06 판독 뒤 지출내역 작성 흐름 (검토 화면 UX)
-상태: 대기
+상태: 통과
 모드: 경량
-범위: apps/web/components/expense/upload/ (ScanReviewTable.tsx, ScanRowEditor.tsx, ReviewStep.tsx, useUploadFlow.ts, upload-logic.ts, upload-logic.test.ts, upload.module.css, 신규 부품 있으면 신규), apps/web/lib/terms/expense-upload.ts
+범위: apps/web/components/expense/upload/ (ScanReviewTable.tsx, ScanRowEditor.tsx, ReviewStep.tsx, UploadClient.tsx, useUploadFlow.ts, upload-logic.ts, upload-logic.test.ts, upload.module.css, ReceiptPreview.tsx 신규, preview-cache.ts 신규, preview-store.ts 신규, draft-store.ts 신규), apps/web/components/ui/SidebarProfile.tsx (로그아웃 때 미리보기와 초안 지움), apps/web/lib/terms/expense-upload.ts
 감사 기준:
 - 판독이 끝나면 지출내역이 빈 첫 줄의 편집이 바로 열리고 지출내역 칸에 초점
 - 저장하면 다음 빈 줄이 자동으로 열림, 다 채우면 닫힘
@@ -96,14 +96,36 @@
 - 실브라우저로 판독 3장 뒤 흐름 확인
 의존: 없음
 
+### I07 부를 수 없는 판독 모델을 고르거나 그 모델로 느려지지 않게
+상태: 통과
+모드: 중량
+범위: apps/web/lib/expense/ (ocr.ts, ocr-model.ts, ocr-model.test.ts, ocr-model-check.ts 신규, ocr-model-check.test.ts 신규, ocr-model-health.ts 신규), apps/web/lib/ai/ (gemini-model.ts, gemini-call.ts, gemini-call.test.ts, actor.ts), apps/web/lib/ai-chat/ (probe-models.ts, probe-models.test.ts, model-catalog-refresh.ts, provider.ts, providers/gemini.ts, providers/claude.ts, providers/openai-compatible.ts), apps/web/app/admin/settings/ (actions.ts, ExpenseOcrModelSettings.tsx, page.tsx), apps/web/app/(ai)/ai/actions.ts, apps/web/components/ui/ModelPickerModal.tsx, apps/web/lib/terms/expense.ts, apps/web/lib/actions/defs/admin.ts 와 생성물(lib/actions/generated, packages/teamda-cli/src/generated/spec.json, docs/cli/02-기능대응표.md), apps/web/package.json, supabase/migrations/341_ai_budget_probe_surfaces.sql 신규
+감사 기준:
+- 보안: 저장은 관리자만, 확인 호출은 서버에서 저장된 키로, 키를 응답이나 기록에 싣지 않음
+- 저장할 때 그 모델을 한 번 불러 404 403 같은 부를 수 없음이면 거절하고 이유 문구
+- 저장된 모델이 지금 부를 수 없으면 카드에 경고와 실제로 쓰이는 모델
+- 판독 사슬은 설정 모델 뒤에 빠른 lite 모델을 먼저 둠, 시험
+- 모델 선택 창에서 이 키로 404 인 모델은 고를 수 없음
+- 보안: 확인 호출과 모델 새로고침도 AI 예산 관문과 원장을 거침, 341 은 ai_call_budget 에 줄만 더하고 RLS 그대로
+의존: 없음
+
+### I04b classic 테마의 회색 아닌 글자 대비
+상태: 통과
+모드: 경량
+범위: apps/web/app/globals.css, apps/web/lib/ui/expense-contrast.test.ts, apps/web/components/expense/ (dashboard receipts upload 의 module.css), apps/web/components/ui/ 아래 글자색을 의미 색 토큰에서 글자용 토큰으로 바꾼 CSS 와 tsx
+감사 기준:
+- classic 에서 주말 날짜 빨강, 인디고 글자와 단추, 목록 현재 쪽 번호가 4.5:1 이상, 대비 시험이 옛 값에서 실패
+- 다른 테마도 같은 토큰 재서 미달이면 같이
+의존: 없음
+
 ### I05 실브라우저 확인과 마무리
-상태: 대기
+상태: 통과
 모드: 경량
 범위: .loop/PLAN.expense6.md
 감사 기준:
 - 로컬 운영 판: 설정 카드 문구 한 번, classic 테마 글자 대비 실측, 영수증 판독 한 장 기록 model 칸이 실제 모델, 콘솔 오류 0
 - 운영 수치 원복 (정산 영수증 캐시 미생성)
-의존: I01, I02, I02a, I03, I04, I06
+의존: I01, I02, I02a, I03, I04, I04b, I06, I07
 
 ## 종합 감사
 - (전 항목 통과 후 기록)
@@ -115,3 +137,5 @@
 - v0.1.3 (2026-12-24) RFP 호출이 ai_llm_calls 에 안 남아 하루 한도와 끝난 호출 분당 한도를 못 셈(이전부터), I02a 추가 (audit:I02)
 - v0.2.0 (2026-12-24) 사용자 개입: 판독 뒤 줄이 닫혀 있어 지출내역 작성을 모름, 검토 화면 작성 흐름 I06 추가 (iv_0661)
 - v0.2.1 (2026-12-24) I01 I02 I02a 범위를 실제 바뀐 파일로 (예약과 흐름 갈래 finally done, 마이그레이션 338 339 340) (audit:I02)
+- v0.2.2 (2026-12-24) 실측: 설정된 판독 모델 gemini-2.5-flash 가 이 키로 404 인데 고를 수 있었고 판독이 예비 사슬로 9~39초, classic 회색 아닌 글자 대비 미달, I07 I04b 추가 (audit:I05)
+- v0.2.3 (2026-12-24) 실측 결과로 I06 I07 I04b 범위를 실제 바뀐 파일로 (미리보기 캐시와 로그아웃, 키 순환과 탐침 예산 341, 의미 색 글자 토큰 전수) (audit:I05)
