@@ -84,8 +84,11 @@
   /* ── 시맨틱 토큰 카탈로그 — 값=가장 흔한 원본색 (identity 매핑 → 무회귀) ── */
   /* 텍스트 */
   --text: #0f172a;
-  --text-muted: #64748b;
-  --text-faint: #94a3b8;
+  /* 회색 안내 글자. 모든 테마의 밝은 바탕(--color-bg --surface-bg --surface-muted --surface --brand-soft)에서 4.5:1 이상
+     예전 #64748b #94a3b8 은 classic 바탕에서 3.9~4.2:1, faint 는 어디서나 2.1~2.6:1 이었다
+     가드 lib/ui/expense-contrast.test.ts */
+  --text-muted: #475569;
+  --text-faint: #5b6577;
   /* 표면 */
   --surface-bg: #f8fafc;
   --surface-muted: #f1f5f9;
@@ -216,7 +219,7 @@
   /* 브릿지/카드 — 바탕을 연회색으로 낮춰 흰 카드와 대비(흰색 과다 완화). 카드=흰색 유지 */
   --color-bg: #eef1f6;
   --surface-bg: #eef1f6;
-  --color-text-muted: #64748b;
+  --color-text-muted: #475569;
   --radius-card: 1rem;
   --shadow-card: var(--shadow-md);
   /* 산세리프 테마 — 손글씨 로고 크기(24)는 과함 → 축소 */
@@ -345,9 +348,9 @@
   --ink: #141413;
   --text: #141413;
   --color-text: #141413;
-  --text-muted: #6c6b66;
-  --color-text-muted: #6c6b66;
-  --text-faint: #91908a;
+  --text-muted: #575650;
+  --color-text-muted: #575650;
+  --text-faint: #696862;
 
   /* 선 — 잉크 보더 대신 머리카락 선 */
   --border-color: #ddd9cd;

@@ -63,6 +63,8 @@ export const AI_KEY = {
  * 모델 이름 뒤에 조사를 안 붙인다 — `claude-opus-4-8` 같은 id 는 받침을 셀 수 없다.
  */
 export const AI_MODEL_FIELD = {
+  /** 칸 소제목. 단추(choose)와 같은 말이면 한 줄에 「모델 선택」이 두 번 보인다 */
+  heading: '사용 모델',
   change: '모델 변경',
   /** 「고르기」는 용어집이 막는다(action.ts), 「선택」으로 쓴다 */
   choose: '모델 선택',

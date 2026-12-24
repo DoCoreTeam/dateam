@@ -63,7 +63,7 @@
 의존: 없음
 
 ### I04 모델 선택 문구 중복과 classic 테마 회색 글자 대비
-상태: 대기
+상태: 통과
 모드: 경량
 범위: apps/web/app/admin/settings/ModelSelectField.tsx, apps/web/lib/terms/ai-key.ts, apps/web/app/globals.css, apps/web/lib/ui/expense-contrast.test.ts
 감사 기준:

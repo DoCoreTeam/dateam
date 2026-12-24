@@ -133,3 +133,62 @@ test('검토 표가 쓰는 성공 경고 알약의 글자색이 4.5:1 이상인 
     assert.match(body, /(^|[;\s])color:\s*var\(--(success|warning)-text\)/, `.${cls} 글자색이 -text 토큰이 아니다`)
   }
 })
+
+
+// 아래 하나는 classic 테마 회색 안내 글자 대비
+// --text-muted --text-faint 가 classic 바탕(#eef1f6, #e2e8f0)에서 3.9~4.2:1, --text-faint 는 모든 테마에서 2.1~3.2:1 이었다
+// 앱 전체의 안내 글자가 이 두 토큰이라 테마마다 실제로 깔리는 바탕을 다 잰다
+
+const THEMES = ['root', 'nb', 'classic', 'mono', 'claude']
+const GRAY_TEXT_TOKENS = ['text-muted', 'text-faint', 'color-text-muted']
+const THEME_BACKGROUNDS = ['color-bg', 'surface-bg', 'surface-muted', 'color-surface', 'surface', 'brand-soft']
+
+/** :root 와 [data-theme="x"] 블록마다 토큰 값. 같은 블록이 여럿이면 뒤가 이긴다 */
+export function themeTokens(css: string): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {}
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const m of clean.matchAll(/(:root|\[data-theme="([a-z]+)"\])\s*\{([^{}]*)\}/g)) {
+    const theme = m[2] ?? 'root'
+    const decls = Object.fromEntries([...m[3].matchAll(/--([\w-]+):\s*([^;]+);/g)].map((d) => [d[1], d[2].trim()]))
+    out[theme] = { ...(out[theme] ?? {}), ...decls }
+  }
+  return out
+}
+
+/** 테마에 없으면 :root 로, var(--x) 는 따라가서 hex 하나로 */
+export function resolveToken(tokens: Record<string, Record<string, string>>, theme: string, name: string, depth = 0): string | null {
+  const value = tokens[theme]?.[name] ?? tokens.root?.[name]
+  if (!value || depth > 10) return null
+  const ref = value.match(/^var\(--([\w-]+)\)$/)
+  return ref ? resolveToken(tokens, theme, ref[1], depth + 1) : value
+}
+
+/** 테마마다 회색 글자 토큰이 바탕 위에서 4.5:1 미만인 짝 */
+export function weakGrayText(css: string): string[] {
+  const tokens = themeTokens(css)
+  const bad: string[] = []
+  for (const theme of THEMES) for (const fgName of GRAY_TEXT_TOKENS) for (const bgName of THEME_BACKGROUNDS) {
+    const fg = resolveToken(tokens, theme, fgName)
+    const bg = resolveToken(tokens, theme, bgName)
+    assert.ok(fg && /^#[0-9a-fA-F]{6}$/.test(fg), `${theme} --${fgName} 를 hex 로 못 풀었다: ${fg}`)
+    assert.ok(bg && /^#[0-9a-fA-F]{6}$/.test(bg), `${theme} --${bgName} 를 hex 로 못 풀었다: ${bg}`)
+    const ratio = contrast(fg, bg)
+    if (ratio < MIN_TEXT_CONTRAST) bad.push(`${theme} --${fgName} ${fg} on --${bgName} ${bg} ${ratio.toFixed(2)}:1`)
+  }
+  return bad
+}
+
+test('회색 안내 글자(--text-muted --text-faint --color-text-muted)가 모든 테마 바탕에서 4.5:1 이상이다', () => {
+  const css = readFileSync(GLOBALS, 'utf8')
+  const tokens = themeTokens(css)
+  for (const theme of THEMES) assert.ok(tokens[theme], `globals.css 에 ${theme} 테마 블록이 없다`)
+  assert.deepEqual(weakGrayText(css), [])
+})
+
+test('판정 함수가 classic 의 옛 값(#64748b on #e2e8f0)을 잡는다', () => {
+  const css = ':root { --text-muted: #64748b; --text-faint: #94a3b8; --color-text-muted: #4b4b4b; --color-bg: #ffffff; --surface-bg: #ffffff; --surface-muted: #ffffff; --color-surface: #ffffff; --surface: var(--color-surface); --brand-soft: #ffffff; }'
+    + '[data-theme="nb"]{} [data-theme="mono"]{} [data-theme="claude"]{}'
+    + '[data-theme="classic"] { --surface-muted: #e2e8f0; }'
+  const bad = weakGrayText(css)
+  assert.ok(bad.some((b) => b.startsWith('classic --text-muted #64748b on --surface-muted')), bad.join('\n'))
+})

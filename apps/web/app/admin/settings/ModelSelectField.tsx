@@ -53,7 +53,7 @@ export default function ModelSelectField({ provider, hasKey, savedModel, default
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-3)', marginBottom: '0.75rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.375rem', minWidth: 0 }}>
           <Cpu size={14} color="var(--brand)" />
-          <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, color: 'var(--text)' }}>모델 선택</span>
+          <span style={{ fontSize: 'var(--fs-base)', fontWeight: 600, color: 'var(--text)' }}>{AI_MODEL_FIELD.heading}</span>
         </div>
         <button
           type="button"
