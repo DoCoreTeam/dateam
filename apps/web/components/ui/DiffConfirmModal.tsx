@@ -163,7 +163,7 @@ export default function DiffConfirmModal({ items, onConfirm, onCancel }: DiffCon
           <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
             <button
               onClick={acceptAll}
-              style={{ padding: '0.375rem 0.75rem', fontSize: 'var(--fs-sm)', color: 'var(--brand)', background: 'var(--brand-soft-2)', border: 'none', borderRadius: 'var(--radius)', cursor: 'pointer', fontWeight: 600 }}
+              style={{ padding: '0.375rem 0.75rem', fontSize: 'var(--fs-sm)', color: 'var(--brand-text)', background: 'var(--brand-soft-2)', border: 'none', borderRadius: 'var(--radius)', cursor: 'pointer', fontWeight: 600 }}
             >
               전체 수락
             </button>

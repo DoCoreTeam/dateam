@@ -171,7 +171,7 @@
 .error {
   align-self: center;
   font-size: var(--fs-sm);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /*
@@ -186,7 +186,7 @@
   padding: 0 var(--space-2);
   border: var(--border-w) solid var(--accent);
   border-radius: var(--radius);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;

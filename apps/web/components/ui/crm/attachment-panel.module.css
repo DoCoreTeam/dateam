@@ -41,7 +41,7 @@
   padding: 1px 8px;
   border-radius: 9999px;
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;
@@ -67,4 +67,4 @@
   cursor: pointer;
 }
 .act:hover { color: var(--text); background: var(--surface-muted); }
-.danger:hover { color: var(--danger); background: var(--danger-bg); }
+.danger:hover { color: var(--danger-text); background: var(--danger-bg); }

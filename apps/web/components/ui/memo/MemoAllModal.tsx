@@ -43,7 +43,7 @@ export default function MemoAllModal({ items, onReview, onPromote, onClose, onGo
           <h3 className="tape-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             확인 안 한 메모
             <span style={{
-              fontSize: '0.7rem', fontWeight: 700, color: 'var(--warning)', background: 'var(--warning-bg)',
+              fontSize: '0.7rem', fontWeight: 700, color: 'var(--warning-text)', background: 'var(--warning-bg)',
               borderRadius: '999px', padding: '1px 8px',
             }}>
               {items.length}
@@ -82,7 +82,7 @@ export default function MemoAllModal({ items, onReview, onPromote, onClose, onGo
                     onClick={() => onReview(m.id)}
                     title="확인 완료"
                     aria-label="확인 완료"
-                    style={{ background: 'none', border: 'var(--border-w-2) solid var(--border-color)', borderRadius: 'var(--radius-lg)', cursor: 'pointer', padding: '4px 6px', color: 'var(--success)', display: 'flex', flexShrink: 0 }}
+                    style={{ background: 'none', border: 'var(--border-w-2) solid var(--border-color)', borderRadius: 'var(--radius-lg)', cursor: 'pointer', padding: '4px 6px', color: 'var(--success-text)', display: 'flex', flexShrink: 0 }}
                   >
                     <Check size={14} />
                   </button>

@@ -23,4 +23,4 @@
 .prompt { font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
 .name { font-size: var(--fs-sm); font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
 .hint { font-size: var(--fs-xs); color: var(--text-faint); }
-.rejected { margin: var(--space-2) 0 0; font-size: var(--fs-xs); color: var(--danger); }
+.rejected { margin: var(--space-2) 0 0; font-size: var(--fs-xs); color: var(--danger-text); }

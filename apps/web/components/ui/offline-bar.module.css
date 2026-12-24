@@ -13,23 +13,23 @@
 
 .bar[data-status='note'] {
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .bar[data-status='planned'],
 .bar[data-status='doing'] {
   background: var(--info-bg);
-  color: var(--info);
+  color: var(--info-text);
 }
 
 .bar[data-status='done'] {
   background: var(--success-bg);
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .bar[data-status='blocker'] {
   background: var(--danger-bg);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .label {

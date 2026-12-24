@@ -63,7 +63,7 @@ export default function UnreviewedMemoWidget({ variant = 'compact', onGoToMemoTa
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <StickyNote size={16} color="var(--warning)" />
             <span className="tape-title" style={{ fontSize: '1.25rem' }}>확인 안 한 메모</span>
-            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--warning)', background: 'var(--warning-bg)', borderRadius: '999px', padding: '1px 8px' }}>
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--warning-text)', background: 'var(--warning-bg)', borderRadius: '999px', padding: '1px 8px' }}>
               {items.length}
             </span>
           </div>
@@ -95,7 +95,7 @@ export default function UnreviewedMemoWidget({ variant = 'compact', onGoToMemoTa
                     <div style={{ fontSize: 'var(--fs-2xs)', color: st.text }}>{relativeTime(m.logged_at)}</div>
                   </div>
                   <button onClick={() => handleReview(m.id)} title="확인 완료"
-                    style={{ background: 'none', border: 'var(--border-w-2) solid var(--border-color)', borderRadius: 'var(--radius-lg)', cursor: 'pointer', padding: '3px 5px', color: 'var(--success)', display: 'flex', flexShrink: 0 }}>
+                    style={{ background: 'none', border: 'var(--border-w-2) solid var(--border-color)', borderRadius: 'var(--radius-lg)', cursor: 'pointer', padding: '3px 5px', color: 'var(--success-text)', display: 'flex', flexShrink: 0 }}>
                     <Check size={13} />
                   </button>
                   <button onClick={() => setPromoteTarget(m)} title="업무로 전환"

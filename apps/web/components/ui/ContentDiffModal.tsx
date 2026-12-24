@@ -56,9 +56,9 @@ function diffRows(
 }
 
 const STATUS_BADGE: Record<RowStatus, { label: string; bg: string; color: string }> = {
-  added:     { label: '추가됨', bg: 'var(--success-bg)', color: 'var(--success)' },
-  deleted:   { label: '삭제됨', bg: 'var(--danger-bg)', color: 'var(--danger)' },
-  modified:  { label: '수정됨', bg: 'var(--warning-bg)', color: 'var(--warning)' },
+  added:     { label: '추가됨', bg: 'var(--success-bg)', color: 'var(--success-text)' },
+  deleted:   { label: '삭제됨', bg: 'var(--danger-bg)', color: 'var(--danger-text)' },
+  modified:  { label: '수정됨', bg: 'var(--warning-bg)', color: 'var(--warning-text)' },
   unchanged: { label: '변경없음', bg: 'var(--surface-muted)', color: 'var(--text-muted)' },
 }
 
@@ -190,7 +190,7 @@ export default function ContentDiffModal({
                   </span>
 
                   {isExpandable && (
-                    <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--brand)', flexShrink: 0 }}>
+                    <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--brand-text)', flexShrink: 0 }}>
                       {isExpanded ? '접기 ▲' : '상세 ▼'}
                     </span>
                   )}

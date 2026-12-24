@@ -413,7 +413,7 @@ export default function QuotePanel({
                   </div>
 
                   {q.approvalRequired && !q.approvedAt && (
-                    <div className={styles.meta} style={{ color: 'var(--warning)' }}>
+                    <div className={styles.meta} style={{ color: 'var(--warning-text)' }}>
                       할인이 커서 승인이 필요해요.
                     </div>
                   )}

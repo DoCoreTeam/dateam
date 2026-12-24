@@ -68,7 +68,7 @@ export default function RouteError({ error, reset, surface }: RouteErrorProps) {
         </p>
         {logged !== false && (
           <p style={{ margin: `0 0 var(--space-6)`, fontSize: 'var(--fs-sm)', color: 'var(--text-faint)' }}>
-            관리자라면 <a href="/admin/system-log" style={{ color: 'var(--brand)' }}>시스템 로그</a>에서 바로 볼 수 있어요.
+            관리자라면 <a href="/admin/system-log" style={{ color: 'var(--brand-text)' }}>시스템 로그</a>에서 바로 볼 수 있어요.
           </p>
         )}
         {error.digest && (

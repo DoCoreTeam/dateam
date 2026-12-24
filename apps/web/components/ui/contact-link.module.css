@@ -19,7 +19,7 @@
 /* 링크는 링크로 보여야 한다 — Tailwind preflight 가 a 의 색·밑줄을 지운다.
    밑줄은 평소 투명하게 두고 호버·포커스에서 켠다: 목록에 밑줄이 20줄 깔리면 표가 시끄럽다. */
 .link {
-  color: var(--brand);
+  color: var(--brand-text);
   font-size: inherit;
   text-decoration: underline;
   text-decoration-color: transparent;
@@ -63,8 +63,8 @@
 
 .copy:hover { color: var(--text); background: var(--border-light); }
 .copy:focus-visible { color: var(--text); background: var(--border-light); }
-.copy[data-state='done'] { color: var(--success); }
-.copy[data-state='fail'] { color: var(--danger); }
+.copy[data-state='done'] { color: var(--success-text); }
+.copy[data-state='fail'] { color: var(--danger-text); }
 
 /* 손가락으로 누르는 화면에서는 44px 를 준다(터치 최소치).
    표는 이 폭에서 카드로 바뀌므로 행 높이를 밀지 않는다. */

@@ -50,11 +50,11 @@
 }
 
 .rowBtn:hover:not(:disabled),
-.rowBtn:focus-visible { background: var(--surface-muted); color: var(--brand); }
+.rowBtn:focus-visible { background: var(--surface-muted); color: var(--brand-text); }
 
 /* 지우는 단추만 빨개진다 — 색이 하는 말과 단추가 하는 일을 맞춘다 */
 .rowRemove:hover:not(:disabled),
-.rowRemove:focus-visible { background: var(--danger-bg); color: var(--danger); }
+.rowRemove:focus-visible { background: var(--danger-bg); color: var(--danger-text); }
 
 .rowBtn:disabled,
 .rowRemove:disabled { opacity: 0.5; cursor: default; }
@@ -74,12 +74,12 @@
   cursor: pointer;
 }
 
-.check:hover { border-color: var(--brand); color: var(--brand); }
+.check:hover { border-color: var(--brand); color: var(--brand-text); }
 
 .checkOn {
   background: var(--success-bg);
   border-color: var(--success);
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .title {
@@ -100,7 +100,7 @@
 }
 
 .dueOver {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 

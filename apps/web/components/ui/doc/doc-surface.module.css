@@ -59,7 +59,7 @@
 /* 켜져 있음이 눈에 보인다 — 안 보이면 왜 작게 나가는지 아무도 모른다 */
 .fitOn {
   border-color: var(--brand);
-  color: var(--brand);
+  color: var(--brand-text);
   background: var(--info-bg);
 }
 
@@ -84,7 +84,7 @@
   padding: var(--space-2) var(--space-4);
   background: var(--warning-bg);
   border-bottom: var(--border-w) solid var(--warning-border);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-sm);
 }
 

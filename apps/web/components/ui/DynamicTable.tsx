@@ -166,7 +166,7 @@ export default function DynamicTable({
                   <button
                     type="button"
                     onClick={() => removeRow(idx)}
-                    style={{ ...BTN_ICON, background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                    style={{ ...BTN_ICON, background: 'var(--danger-bg)', color: 'var(--danger-text)' }}
                     title="행 삭제"
                   >
                     <Trash2 size={13} />
@@ -190,7 +190,7 @@ export default function DynamicTable({
           border: 'var(--hairline) dashed var(--brand-soft-2)',
           borderRadius: 'var(--radius-lg)',
           background: 'var(--brand-soft)',
-          color: 'var(--brand)',
+          color: 'var(--brand-text)',
           fontSize: 'var(--fs-sm)',
           fontWeight: 500,
           cursor: 'pointer',

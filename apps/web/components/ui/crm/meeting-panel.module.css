@@ -32,7 +32,7 @@
 }
 
 .main:hover .title {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .meta {

@@ -352,7 +352,7 @@
   cursor: pointer;
 }
 
-.lineRemove:hover { border-color: var(--danger); color: var(--danger); }
+.lineRemove:hover { border-color: var(--danger); color: var(--danger-text); }
 
 /* 합계 — 사용자가 저장 전에 확인하는 미리보기다 */
 .totals {
@@ -445,7 +445,7 @@
 
 /* 편집 화면도 견적서와 같은 흐름을 쓴다 — 「정상가 → 특별가」 */
 .lineArrow {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 700;
 }
 
@@ -617,7 +617,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-sm);
 }
 
@@ -910,7 +910,7 @@
 
 /* 단가를 못 읽은 줄 — 0원으로 들어가면 안 되니 눈에 띄어야 한다 */
 .reviewMissing {
-  color: var(--warning);
+  color: var(--warning-text);
   font-style: normal;
   font-weight: 600;
 }
@@ -968,8 +968,8 @@
   line-height: 1.6;
   color: var(--text);
 }
-.totalCheck[data-verdict='mismatch'] .totalCheckWord { color: var(--danger); font-weight: 600; }
-.totalCheck[data-verdict='no_reference'] .totalCheckWord { color: var(--warning); }
+.totalCheck[data-verdict='mismatch'] .totalCheckWord { color: var(--danger-text); font-weight: 600; }
+.totalCheck[data-verdict='no_reference'] .totalCheckWord { color: var(--warning-text); }
 
 /* 걸린 줄은 눈에 띄어야 한다 — 체크가 꺼진 것만으로는 왜 꺼졌는지 모른다 */
 .reviewItem[data-risk='on'] { border-color: var(--warning-border); background: var(--warning-bg); }
@@ -977,7 +977,7 @@
 .reviewRisk {
   font-size: var(--fs-2xs);
   font-weight: 600;
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .reviewSourceLabel {
@@ -1002,7 +1002,7 @@
   border: var(--border-w) dashed var(--border-light);
   border-radius: var(--radius);
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-2xs);
   cursor: pointer;
 }
@@ -1064,7 +1064,7 @@
   font-size: var(--fs-2xs);
 }
 
-.specHint b { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.specHint b { color: var(--accent-text); font-weight: 600; white-space: nowrap; }
 
 /*
   표식대로 줄 나누기 — 안내 줄 바로 아래 붙는 작은 단추.
@@ -1078,7 +1078,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-2xs);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1254,5 +1254,5 @@
 .fold[open] > .foldSummary::before { transform: rotate(45deg); }
 .foldSummary:hover { background: var(--surface-bg); }
 .foldSummary:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.foldFilled { font-size: var(--fs-xs); font-weight: 400; color: var(--brand); }
+.foldFilled { font-size: var(--fs-xs); font-weight: 400; color: var(--brand-text); }
 .foldBody { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); min-width: 0; }

@@ -387,7 +387,7 @@ export default function TiptapEditor({
                 확인
               </button>
               {editor.isActive('link') && (
-                <button type="button" onClick={() => { editor.chain().focus().unsetLink().run(); setLinkOpen(false) }} style={{ ...BTN, background: 'var(--surface-muted)', color: 'var(--danger)' }} title="링크 제거">
+                <button type="button" onClick={() => { editor.chain().focus().unsetLink().run(); setLinkOpen(false) }} style={{ ...BTN, background: 'var(--surface-muted)', color: 'var(--danger-text)' }} title="링크 제거">
                   ✕
                 </button>
               )}

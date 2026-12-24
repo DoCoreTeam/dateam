@@ -57,7 +57,7 @@
   color: var(--text-faint);
   border-radius: var(--radius);
 }
-.clear:hover { color: var(--danger); background: var(--surface-bg); }
+.clear:hover { color: var(--danger-text); background: var(--surface-bg); }
 
 /* ── 모달 ─────────────────────────────────────────────────────────
    폼 모달 위에 열린다. 부모 백드롭이 이미 스택 컨텍스트라 그 안에서 --z-modal이면 카드 위로 온다.
@@ -157,7 +157,7 @@
 
 .rowName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowHint { color: var(--text-faint); font-size: var(--fs-xs); flex-shrink: 0; }
-.rowCheck { color: var(--brand); flex-shrink: 0; }
+.rowCheck { color: var(--brand-text); flex-shrink: 0; }
 
 .foot {
   display: flex;

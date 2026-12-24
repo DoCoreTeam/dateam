@@ -64,7 +64,7 @@ export default function BulkResultPanel({
           gap: 'var(--space-1)',
         }}>
           {groups.map((g) => (
-            <li key={g.message} style={{ fontSize: 'var(--fs-sm)', color: 'var(--danger)' }}>
+            <li key={g.message} style={{ fontSize: 'var(--fs-sm)', color: 'var(--danger-text)' }}>
               <strong>{nameList(g.labels)}</strong>
               {' — '}
               {g.message}

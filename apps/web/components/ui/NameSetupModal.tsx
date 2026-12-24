@@ -76,7 +76,7 @@ export default function NameSetupModal() {
               padding: 'var(--space-3) var(--space-4)',
               marginBottom: '1rem',
               fontSize: 'var(--fs-sm)',
-              color: 'var(--danger)',
+              color: 'var(--danger-text)',
             }}
           >
             {error}

@@ -32,7 +32,7 @@
 .fileName { margin: 0; color: var(--text-muted); font-size: var(--fs-xs); word-break: break-all; }
 .field { display: grid; gap: var(--space-1); }
 .hint { color: var(--text-muted); font-size: var(--fs-xs); }
-.error { margin: 0; color: var(--danger); font-size: var(--fs-sm); }
+.error { margin: 0; color: var(--danger-text); font-size: var(--fs-sm); }
 
 .foot { display: grid; gap: var(--space-3); width: 100%; }
 .progress { height: 6px; background: var(--surface-muted); border-radius: var(--radius-sm); overflow: hidden; }

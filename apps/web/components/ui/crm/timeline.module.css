@@ -86,7 +86,7 @@
   padding: 2px;
 }
 
-.remove:hover { color: var(--danger); }
+.remove:hover { color: var(--danger-text); }
 
 /* AI 로 읽기 — 기록 옆에 둔다. 별도 화면으로 보내면 아무도 안 누른다 */
 .aiBtn {
@@ -95,7 +95,7 @@
   gap: 4px;
   background: transparent;
   border: 0;
-  color: var(--brand);
+  color: var(--brand-text);
   font-size: var(--fs-2xs);
   font-weight: 600;
   cursor: pointer;

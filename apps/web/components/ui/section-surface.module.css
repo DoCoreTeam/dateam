@@ -50,7 +50,7 @@
 
 .note {
   font-size: var(--fs-2xs);
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .body { padding: var(--space-4); }

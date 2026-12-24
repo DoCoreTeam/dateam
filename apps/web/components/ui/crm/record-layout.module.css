@@ -115,7 +115,7 @@
 
 /* 잠긴 것은 눈에 띄어야 한다 — 왜 AI 가 이 칸만 안 채우는지 알 수 있게 */
 .verifyOn {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .verifySr {

@@ -25,8 +25,8 @@
 .itemMeta { display: flex; flex-wrap: wrap; gap: var(--space-1); color: var(--text-muted); font-size: var(--fs-sm); }
 .itemActions { display: flex; gap: var(--space-1); }
 .tag { padding: 0 var(--space-2); border-radius: 9999px; background: var(--color-bg); border: var(--hairline) solid var(--border-color); font-size: var(--fs-xs); }
-.tagOk { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
-.tagWarn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.tagOk { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
+.tagWarn { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text); }
 .form { display: grid; gap: var(--space-3); }
 .row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-3); align-items: end; }
 .field { display: grid; gap: var(--space-1); min-width: 0; }

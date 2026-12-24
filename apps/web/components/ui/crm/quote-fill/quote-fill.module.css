@@ -13,15 +13,15 @@
 .actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
 .result { display: grid; gap: var(--space-2); }
 .small { color: var(--text-faint); font-size: var(--fs-xs); margin: 0; }
-.alert { color: var(--danger); margin: 0; }
+.alert { color: var(--danger-text); margin: 0; }
 .chip {
   display: inline-flex; align-items: center; gap: var(--space-1);
   padding: 0 var(--space-2); border-radius: var(--radius);
   border: 1px solid var(--border-subtle); color: var(--text-faint); font-size: var(--fs-xs);
   white-space: nowrap;
 }
-.chipHuman { color: var(--info); border-color: var(--info); }
-.chipReview { color: var(--danger); border-color: var(--danger); }
+.chipHuman { color: var(--info-text); border-color: var(--info); }
+.chipReview { color: var(--danger-text); border-color: var(--danger); }
 .filled { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-4); font-size: var(--fs-sm); }
 @media (max-width: 640px) {
   .gpuRow { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -35,12 +35,12 @@
   font-family: inherit; line-height: 1.6; white-space: pre-wrap;
 }
 .textStatus { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-faint); min-height: 1.5rem; }
-.textStatusWarn { color: var(--danger); }
+.textStatusWarn { color: var(--danger-text); }
 .unreadList { margin: 0; padding-left: var(--space-4); font-size: var(--fs-sm); color: var(--text-faint); }
 .chipLink { cursor: pointer; background: transparent; }
 .chipLink:hover { border-color: var(--text-faint); color: var(--text); }
 .chipLink:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
-.chipActive { color: var(--info); border-color: var(--info); }
+.chipActive { color: var(--info-text); border-color: var(--info); }
 .fixedRow { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 .undo {
   border: 1px solid var(--border-subtle); border-radius: var(--radius); background: transparent;

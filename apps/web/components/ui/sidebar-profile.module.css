@@ -25,7 +25,7 @@
 .row:focus-visible,
 .row[data-open='true'] { background: var(--nav-hover-bg); }
 
-.rowDanger { color: var(--danger); }
+.rowDanger { color: var(--danger-text); }
 .rowDanger:hover,
 .rowDanger:focus-visible { background: var(--danger-bg); }
 

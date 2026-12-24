@@ -24,7 +24,7 @@
   gap: 0.25rem;
   margin-left: auto;
   flex-shrink: 0;
-  color: var(--brand);
+  color: var(--brand-text);
   font-weight: 600;
   text-decoration: underline;
   text-decoration-color: transparent;

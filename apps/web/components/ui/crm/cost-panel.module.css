@@ -8,7 +8,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-2xs);
   font-weight: 600;
 }
@@ -45,9 +45,9 @@
 .unknown { font-size: var(--fs-sm); font-weight: 600; color: var(--text-faint); }
 
 /* 마진율은 색으로도 말한다 */
-.good { color: var(--success); }
-.warn { color: var(--warning); }
-.bad { color: var(--danger); }
+.good { color: var(--success-text); }
+.warn { color: var(--warning-text); }
+.bad { color: var(--danger-text); }
 
 /* ── 내역 ───────────────────────────────────── */
 .group { display: grid; gap: var(--space-1); }
@@ -145,7 +145,7 @@
 /* 환율이 없는 항목 — 0 으로 보이지 않게, 빠진 사실을 그 줄에서 말한다 */
 .fxMissing {
   font-size: var(--fs-2xs);
-  color: var(--warning);
+  color: var(--warning-text);
   font-weight: 600;
   text-align: right;
   white-space: nowrap;
@@ -157,7 +157,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-2xs);
   font-weight: 600;
 }
@@ -174,7 +174,7 @@
   color: var(--text-faint);
   cursor: pointer;
 }
-.remove:hover { color: var(--danger); background: var(--danger-bg); }
+.remove:hover { color: var(--danger-text); background: var(--danger-bg); }
 
 /* ── 폼 ─────────────────────────────────────── */
 .form { display: grid; gap: var(--space-3); }

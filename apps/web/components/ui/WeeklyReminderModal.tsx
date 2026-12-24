@@ -57,7 +57,7 @@ export default function WeeklyReminderModal({ weekStart }: Props) {
         <div style={{ padding: 'var(--space-5)' }}>
           <p style={{ margin: 0, fontSize: 'var(--fs-base)', color: 'var(--text)', lineHeight: 1.6 }}>
             이번 주 주간보고가 아직 작성되지 않았어요. 🙂<br />
-            취합 전에 작성하면 <strong style={{ color: 'var(--success)' }}>정시</strong>로 기록됩니다.
+            취합 전에 작성하면 <strong style={{ color: 'var(--success-text)' }}>정시</strong>로 기록됩니다.
           </p>
           <p style={{ margin: 'var(--space-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
             잊지 말고 이번 주 성과·계획·이슈를 남겨주세요.

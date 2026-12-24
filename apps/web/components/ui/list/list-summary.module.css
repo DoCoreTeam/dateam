@@ -26,7 +26,7 @@
 .none { margin-left: auto; font-size: var(--fs-sm); color: var(--text-faint); }
 
 /* 빠진 것을 숨기지 않는다 */
-.unpriced { font-size: var(--fs-xs); color: var(--warning); }
+.unpriced { font-size: var(--fs-xs); color: var(--warning-text); }
 .note { font-size: var(--fs-xs); color: var(--text-muted); }
 
 @media (max-width: 767px) {

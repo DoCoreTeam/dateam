@@ -21,7 +21,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--warning-bg);
-  color: var(--warning);
+  color: var(--warning-text);
   font-size: var(--fs-2xs);
   line-height: 1.5;
 }
@@ -31,7 +31,7 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--success-bg);
-  color: var(--success);
+  color: var(--success-text);
   font-size: var(--fs-sm);
   font-weight: 600;
 }
@@ -70,7 +70,7 @@
   color: var(--text-faint);
   cursor: pointer;
 }
-.remove:hover { color: var(--danger); background: var(--danger-bg); }
+.remove:hover { color: var(--danger-text); background: var(--danger-bg); }
 
 /* 확정은 오른쪽 끝, 취소는 그 왼쪽 — §2-3-2 L-6 */
 .foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
@@ -159,6 +159,6 @@
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius);
   background: var(--info-bg);
-  color: var(--info);
+  color: var(--info-text);
   font-size: var(--fs-sm);
 }
