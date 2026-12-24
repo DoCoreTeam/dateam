@@ -3,6 +3,8 @@
 // DARA 처럼 거르기는 화면에서 한다(목록 전체를 한 번 받아 탭, 검색, 기간을 적용).
 // 화면 부품(tsx)은 node:test 가 못 읽어서 판정은 여기 순수 함수로 둔다.
 
+import { isCorpCard } from '../../../lib/expense/rules.ts'
+
 export type CardTabId = 'all' | 'corp' | 'pers'
 /** 정산서 거르기: 전체, 정산서에 든 것(생성됨), 정산서 없이 저장한 것(미생성) */
 export type SettleTabId = 'all' | 'made' | 'unmade'
@@ -32,9 +34,9 @@ export interface ReceiptFilter {
 export const RECEIPT_SORT_KEYS = ['vendorName', 'totalAmount', 'useDate', 'userName'] as const
 export type ReceiptSortKey = (typeof RECEIPT_SORT_KEYS)[number]
 
-/** 저장값 '법인카드' 와 옛 값 '법인' 을 함께 법인으로 본다 */
+/** 저장값 '법인카드' 와 옛 값 '법인' 을 함께 법인으로 본다 (판정은 rules.ts isCorpCard 한 곳) */
 export function cardTabOf(cardType: string): Exclude<CardTabId, 'all'> {
-  return (cardType ?? '').includes('법인') ? 'corp' : 'pers'
+  return isCorpCard(cardType) ? 'corp' : 'pers'
 }
 
 export function asCardTab(raw: string | undefined): CardTabId {

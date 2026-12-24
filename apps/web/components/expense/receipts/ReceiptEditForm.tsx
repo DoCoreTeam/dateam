@@ -6,7 +6,7 @@ import { Trash2 } from 'lucide-react'
 import NbButton from '@/components/ui/nb/NbButton'
 import MoneyField from '@/components/ui/MoneyField'
 import { isEnterKey } from '@/lib/ui/ime'
-import { supplyAmount, type CardType } from '@/lib/expense/rules'
+import { supplyAmount, toCardType, type CardType } from '@/lib/expense/rules'
 import type { ReceiptPatch, ReceiptRow } from '@/lib/expense/types'
 import { EXPENSE_CARD_TYPES, EXPENSE_FIELD, EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
 import { EXPENSE_EDIT, EXPENSE_LIST } from '@/lib/terms/expense-list'
@@ -25,10 +25,6 @@ const USE_DATE_RE = /^\d{4}\.\d{2}\.\d{2}/
 
 function digits(n: number | null | undefined): string {
   return Number.isFinite(n) ? String(Math.round(n as number)) : '0'
-}
-
-function asCardType(v: string): CardType {
-  return v.includes('법인') ? '법인카드' : '개인카드'
 }
 
 interface FormValues {
@@ -62,7 +58,7 @@ function toPatch(v: FormValues): Required<Omit<ReceiptPatch, 'businessNumber'>> 
 
 function initialValues(row: ReceiptRow): FormValues {
   return {
-    cardType: asCardType(row.cardType),
+    cardType: toCardType(row.cardType),
     cardNumber: row.cardNumber ?? '',
     useDate: row.useDate ?? '',
     vendorName: row.vendorName ?? '',
@@ -78,7 +74,7 @@ function initialValues(row: ReceiptRow): FormValues {
 export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Props) {
   // 처음 값은 편집을 연 때의 행으로 한 번만 정한다
   const [base] = useState(() => toPatch(initialValues(row)))
-  const [cardType, setCardType] = useState<CardType>(asCardType(row.cardType))
+  const [cardType, setCardType] = useState<CardType>(toCardType(row.cardType))
   const [cardNumber, setCardNumber] = useState(row.cardNumber ?? '')
   const [useDate, setUseDate] = useState(row.useDate ?? '')
   const [vendorName, setVendorName] = useState(row.vendorName ?? '')
@@ -127,7 +123,7 @@ export default function ReceiptEditForm({ row, onSave, onCancel, onDelete }: Pro
       <div className={styles.editorGrid}>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.cardType}</span>
-          <select className="input-field" value={cardType} onChange={(e) => setCardType(asCardType(e.target.value))}>
+          <select className="input-field" value={cardType} onChange={(e) => setCardType(toCardType(e.target.value))}>
             {EXPENSE_CARD_TYPES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>

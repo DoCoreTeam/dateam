@@ -22,6 +22,7 @@ test('카드 구분은 영수증 card_type 기준이고 옛 값 「법인」도 
   assert.equal(cardTabOf('법인카드'), 'corp')
   assert.equal(cardTabOf('법인'), 'corp')
   assert.equal(cardTabOf('개인카드'), 'pers')
+  assert.equal(cardTabOf('비법인카드'), 'pers', '글자를 품었을 뿐인 값은 법인이 아니다')
   assert.deepEqual(countByTab(ROWS), { all: 4, corp: 2, pers: 2 })
 })
 

@@ -20,7 +20,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   if (!isUuid(id)) return NextResponse.json({ error: EXPENSE_MSG.badId }, { status: 400 })
   try {
     const body = (await readJson(req)) as ReceiptPatch
-    return NextResponse.json(await patchReceipt(db, id, body))
+    return NextResponse.json(await patchReceipt(db, id, body, { userId: user.id }))
   } catch (e) {
     return expenseErrorResponse(e)
   }

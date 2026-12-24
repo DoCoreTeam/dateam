@@ -7,7 +7,7 @@ import { useId, useState } from 'react'
 import NbButton from '@/components/ui/nb/NbButton'
 import MoneyField from '@/components/ui/MoneyField'
 import { isEnterKey } from '@/lib/ui/ime'
-import type { CardType } from '@/lib/expense/rules'
+import { toCardType, type CardType } from '@/lib/expense/rules'
 import { EXPENSE_CARD_TYPES, EXPENSE_FIELD, EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
 import { EXPENSE_EDIT } from '@/lib/terms/expense-list'
 import { EDIT_FORM, REVIEW_TABLE, wonText } from '@/lib/terms/expense-upload'
@@ -26,7 +26,6 @@ interface Props {
 }
 
 const digits = (n: number) => (Number.isFinite(n) ? String(Math.round(n)) : '0')
-const asCardType = (v: string): CardType => (v.includes('법인') ? '법인카드' : '개인카드')
 
 export default function ScanRowEditor({ item, position, count, onSave, onCancel, imageOpen = false }: Props) {
   const hintId = useId()
@@ -85,7 +84,7 @@ export default function ScanRowEditor({ item, position, count, onSave, onCancel,
       <div className={styles.grid4}>
         <label className={styles.field}>
           <span className="label">{EXPENSE_FIELD.cardType}</span>
-          <select className="input-field" value={cardType} onChange={(e) => setCardType(asCardType(e.target.value))}>
+          <select className="input-field" value={cardType} onChange={(e) => setCardType(toCardType(e.target.value))}>
             {EXPENSE_CARD_TYPES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>

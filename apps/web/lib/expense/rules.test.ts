@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   bankersRound, contentKey, detectCardTypeFromNumber, revalidateCardType, fixYear, normalizeDateTime,
   classifyCategory, sanitizeUserName, generateRenamedFilenames, monthFolder, excelDateText,
-  settlementFileNames, cardLabel, supplyAmount, estimateVat, newFileId, extForMime, DEFAULT_NATIONAL_PROJECT,
+  settlementFileNames, cardLabel, isCorpCard, toCardType, supplyAmount, estimateVat, newFileId, extForMime, DEFAULT_NATIONAL_PROJECT,
 } from './rules.ts'
 
 test('contentKey 는 명세 3.2 예시와 같다', () => {
@@ -135,4 +135,34 @@ test('금액 셈, 파일 아이디, 확장자', () => {
   assert.equal(extForMime('application/pdf'), 'pdf')
   assert.equal(extForMime('image/png'), 'png')
   assert.equal(DEFAULT_NATIONAL_PROJECT, '해당사안없음')
+})
+
+test('isCorpCard 와 toCardType: 같음 비교, 글자를 품었을 뿐인 값은 개인', () => {
+  assert.equal(isCorpCard('법인카드'), true)
+  assert.equal(isCorpCard('법인'), true, '옮겨 온 옛 값')
+  assert.equal(isCorpCard('비법인카드'), false)
+  assert.equal(isCorpCard('법인카드아님'), false)
+  assert.equal(isCorpCard(null), false)
+  assert.equal(toCardType('법인'), '법인카드')
+  assert.equal(toCardType('비법인카드'), '개인카드')
+  assert.equal(toCardType(''), '개인카드')
+  assert.equal(cardLabel('비법인카드'), '개인', 'cardLabel 도 같은 판정을 쓴다')
+})
+
+test('법인 판정은 rules.ts 의 isCorpCard 한 곳, 다른 자리에 글자 포함 판정이 없다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const files = [
+    './rules.ts', './service.ts', './service-shape.ts',
+    '../../components/expense/receipts/receipt-filter.ts',
+    '../../components/expense/upload/ScanRowEditor.tsx',
+    '../../components/expense/receipts/ReceiptEditForm.tsx',
+  ]
+  for (const f of files) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8')
+    assert.doesNotMatch(src, /includes\('법인'\)/, `${f}: 글자 포함 판정이 남았다`)
+  }
+  const rules = readFileSync(new URL('./rules.ts', import.meta.url), 'utf8')
+  assert.equal((rules.match(/const CORP_CARD_VALUES/g) ?? []).length, 1)
+  const shape = readFileSync(new URL('./service-shape.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(shape, /CORP_CARD_VALUES/, '판정 값 목록이 두 벌이다')
 })

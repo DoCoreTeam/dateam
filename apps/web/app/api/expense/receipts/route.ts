@@ -13,7 +13,7 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: EXPENSE_MSG.unauthorized }, { status: 401 })
   if (!(await canOpen(EXPENSE_HREF))) return NextResponse.json({ error: EXPENSE_MSG.openDenied }, { status: 403 })
   try {
-    return NextResponse.json({ items: await listReceipts(db) })
+    return NextResponse.json({ items: await listReceipts(db, user.id) })
   } catch (e) {
     return expenseErrorResponse(e)
   }

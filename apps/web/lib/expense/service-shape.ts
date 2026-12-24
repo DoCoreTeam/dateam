@@ -6,6 +6,7 @@
 import {
   type CardType,
   DEFAULT_NATIONAL_PROJECT,
+  isCorpCard,
   normalizeDateTime,
 } from './rules.ts'
 import type {
@@ -17,9 +18,13 @@ import type {
   SettlementCreateInput,
   SettlementSummary,
 } from './types.ts'
+import { EXPENSE_ATTACH_MSG } from '../terms/expense.ts'
 
 export const CARD_TYPES: readonly CardType[] = ['법인카드', '개인카드']
 export const PERSONAL_CARD: CardType = '개인카드'
+export const CORP_CARD: CardType = '법인카드'
+/** 법인 판정은 rules.ts 한 곳에 있다, 시험이 이 모듈에서도 가져가게 다시 내보낸다 */
+export { isCorpCard }
 export const IMAGE_HASH_RE = /^[0-9a-f]{64}$/
 export const IN_CHUNK = 200
 export const MAX_RECEIPTS_PER_SETTLEMENT = 300
@@ -46,6 +51,10 @@ export const EXPENSE_MSG = {
   dupReceipts: (n: number) => `중복 영수증 ${n}건이 있습니다.`,
   dupSettlement: '동일한 영수증으로 이미 정산서가 생성되었습니다.',
   bothSources: '새 영수증과 저장한 영수증 중 하나만 보내 주세요.',
+  missingReceipt: EXPENSE_ATTACH_MSG.missingReceipt,
+  changedReceipt: EXPENSE_ATTACH_MSG.changedReceipt,
+  settleIncomplete: EXPENSE_ATTACH_MSG.settleIncomplete,
+  renameIncomplete: EXPENSE_ATTACH_MSG.renameIncomplete,
   alreadySettled: (n: number) => `이미 정산서에 든 영수증 ${n}건이 있습니다. 목록을 새로 읽어 주세요.`,
   missingExpense: (n: number) => `지출내역이 빈 영수증 ${n}건이 있습니다. 지출내역을 채운 뒤 정산서를 만들어 주세요.`,
 } as const
@@ -375,3 +384,46 @@ export function readExportInput(raw: unknown, isUuid: (v: unknown) => boolean): 
   return { ids: [...new Set(o.receiptIds as string[])], format }
 }
 
+/**
+ * 붙이기가 모자랐을 때 다시 읽은 행으로 사유를 가른다. 되돌린 뒤에 읽으므로 이번 정산서에 붙었던 줄은 이미 null 이다
+ * 안 읽힌 id 는 그사이 지워진 것(404), 정산서가 든 줄은 다른 요청이 먼저 붙인 것(409)
+ */
+export function attachShortfallError(
+  ids: readonly string[], rows: readonly Pick<ReceiptDbRow, 'id' | 'settlement_id'>[],
+): ExpenseError {
+  const found = new Set(rows.map((r) => r.id))
+  const missing = ids.filter((id) => !found.has(id)).length
+  if (missing > 0) return new ExpenseError(404, EXPENSE_MSG.missingReceipt(missing))
+  const settled = rows.filter((r) => r.settlement_id).length
+  if (settled > 0) return new ExpenseError(409, EXPENSE_MSG.alreadySettled(settled))
+  return new ExpenseError(409, EXPENSE_MSG.changedReceipt)
+}
+
+/** 한 번 돌리고 실패한 것만 한 번 더 돌린다. attempt 는 실패한 항목을 돌려준다, 끝까지 실패한 항목을 돌려준다 */
+export async function retryFailedOnce<T>(
+  items: readonly T[], attempt: (batch: readonly T[]) => Promise<readonly T[]>,
+  wait: (ms: number) => Promise<void> = sleepMs,
+): Promise<readonly T[]> {
+  const failed = await attempt(items)
+  if (failed.length === 0) return failed
+  // 곧바로 다시 보내면 잠깐 막힌 DB 에 같은 실패를 되풀이한다, 짧게 쉬고 다시
+  await wait(RETRY_DELAY_MS)
+  return attempt(failed)
+}
+
+/** 다시 시도 전에 쉬는 시간 */
+export const RETRY_DELAY_MS = 300
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * 되돌리기 결과로 사용자에게 줄 오류를 고른다
+ * 정산서를 못 지웠으면 반쪽 정산서가 남았다는 말, 파일명 복원이 빠졌으면 그 말, 둘 다 됐으면 일반 오류
+ */
+export function rollbackError(r: { undone: boolean; restoreFailed: number }): ExpenseError {
+  if (!r.undone) return new ExpenseError(500, EXPENSE_MSG.settleIncomplete)
+  if (r.restoreFailed > 0) return new ExpenseError(500, EXPENSE_MSG.renameIncomplete)
+  return new ExpenseError(500, EXPENSE_MSG.internal)
+}

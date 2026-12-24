@@ -52,6 +52,14 @@ export const EXPENSE_FIELD = {
 /** 카드 구분 두 값. 저장값과 같은 글자다 */
 export const EXPENSE_CARD_TYPES = ['법인카드', '개인카드'] as const
 
+/** 저장한 영수증으로 정산서를 만드는 사이 고른 영수증이 바뀌었을 때의 말. 지워진 것과 이미 정산된 것을 가른다 */
+export const EXPENSE_ATTACH_MSG = {
+  missingReceipt: (n: number): string => `고른 영수증 ${n}건이 그사이 지워졌습니다. 목록을 새로 읽고 다시 골라 주세요.`,
+  changedReceipt: '고른 영수증이 그사이 바뀌었습니다. 목록을 새로 읽고 다시 골라 주세요.',
+  settleIncomplete: '정산서가 일부만 만들어졌습니다. 정산 현황에서 방금 만든 정산서를 확인하고, 영수증이 빠졌으면 관리자에게 알려 주세요.',
+  renameIncomplete: '정산서를 만들지 못했고 영수증 일부의 파일명이 바뀐 채 남았습니다. 영수증 목록에서 파일명을 확인한 뒤 다시 만들어 주세요.',
+} as const
+
 /** 국책사업비 기본값 */
 export const EXPENSE_NO_NATIONAL_PROJECT = '해당사안없음'
 

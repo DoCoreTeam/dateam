@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!(await canExport(EXPENSE_HREF))) return NextResponse.json({ error: EXPORT_DENIED }, { status: 403 })
   try {
     const body = (await readJson(req)) as ReceiptExportInput
-    return fileResponse(await buildAdHocFiles(db, body, isUuid))
+    return fileResponse(await buildAdHocFiles(db, user.id, body, isUuid))
   } catch (e) {
     return expenseErrorResponse(e)
   }

@@ -209,9 +209,22 @@ export function estimateVat(total: number): number {
   return Math.round(total / 11)
 }
 
+/** 법인으로 보는 저장값: 지금 값 '법인카드' 와 옮겨 온 옛 값 '법인' */
+const CORP_CARD_VALUES: ReadonlySet<string> = new Set<string>([CORP, '법인'])
+
+/** 카드 구분이 법인인지. 글자 포함이 아니라 같음으로 본다 ('비법인' 같은 값이 법인이 되지 않게). 서버와 화면이 함께 쓴다 */
+export function isCorpCard(cardType: string | null | undefined): boolean {
+  return CORP_CARD_VALUES.has((cardType ?? '').trim())
+}
+
+/** 고르기 칸이나 옛 값을 저장값 두 가지 중 하나로 */
+export function toCardType(v: string | null | undefined): CardType {
+  return isCorpCard(v) ? CORP : PERSONAL
+}
+
 /** 요청 카드 구분에서 파일 이름 표기를 뽑음 (명세 6.3) */
 export function cardLabel(cardType: string): '법인' | '개인' {
-  return (cardType ?? '').includes('법인') ? '법인' : '개인'
+  return isCorpCard(cardType) ? '법인' : '개인'
 }
 
 /** uuid4 앞 8자 (명세 6.3) */
