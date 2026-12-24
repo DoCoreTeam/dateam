@@ -180,6 +180,9 @@ export interface ExpenseStats {
   /** 이번 달(KST) 승인 영수증 */
   monthCount: number
   monthAmount: number
+  /** 정산서 없이 저장한 영수증 (정산서 미생성) */
+  unsettledCount: number
+  unsettledAmount: number
 }
 
 /** 오류 응답 본문 */

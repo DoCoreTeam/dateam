@@ -505,7 +505,9 @@ export function rescanSource<T extends FileLike>(files: readonly T[], clientId: 
 
 /**
  * 다시 읽은 결과를 그 줄에 끼운다. 판독 칸은 새 값, 사람이 넣은 칸과 줄 키, 파일명은 그대로.
- * 중복은 다른 줄과 다시 보고, 중복이 아니면 사용자가 고른 선택을 지킨다
+ * 중복은 표에서 그 줄보다 앞선 줄과만 다시 본다. 처음 읽을 때(markDuplicates)와 같은 방향이라
+ * 뒤 줄이 이 줄을 가리키고 있어도 이 줄이 그 뒤 줄을 되가리키지 않고, 서버가 알린 저장된 중복도 지킨다.
+ * 중복이 아니면 사용자가 고른 선택을 지킨다
  */
 export function applyRescan(prev: readonly ScanItem[], clientId: string, scanned: ScanItem): ScanItem[] {
   const old = prev.find((r) => r.clientId === clientId)
@@ -520,8 +522,10 @@ export function applyRescan(prev: readonly ScanItem[], clientId: string, scanned
     edited: false,
     error: undefined,
   }
-  return replaceRetried(prev, [merged]).map((r) =>
-    r.clientId === clientId && !r.duplicateOf ? { ...r, selected: old.error ? true : old.selected } : r)
+  const before = prev.slice(0, prev.indexOf(old))
+  const [marked] = markDuplicates([merged], hashSeed(before))
+  const kept = marked.duplicateOf ? marked : { ...marked, selected: old.error ? true : old.selected }
+  return prev.map((r) => (r.clientId === clientId ? kept : r))
 }
 
 

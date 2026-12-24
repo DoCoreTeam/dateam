@@ -1,6 +1,10 @@
 /* 정산 현황 (P0191). 이번 달 카드를 앞세우고 나머지는 보조로 둔다 */
 .screen { display: grid; gap: var(--space-6); }
-.stats { display: grid; grid-template-columns: 1.4fr repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.stats { display: grid; grid-template-columns: 1.4fr repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+/* 정산서 미생성 카드는 목록으로 가는 길이다 */
+.statLink { color: inherit; text-decoration: none; }
+.statLink:hover { border-color: var(--brand); }
+.statLink:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .stat {
   display: grid; gap: var(--space-1); align-content: start;
   padding: var(--space-4) var(--space-5);

@@ -841,12 +841,13 @@ export function kstMonthPrefix(now: Date = new Date()): string {
 
 /** 영수증 단위 통계. 법인 개인은 영수증 card_type, 이번 달은 사용일시로 센다 (명세 12-3 을 고침) */
 export async function expenseStats(db: ExpenseDb, now: Date = new Date()): Promise<ExpenseStats> {
-  const rows = await readAll<{ card_type: string; total_amount: number | string; use_date: string }>((from, to) =>
-    db.from(RECEIPTS).select('card_type, total_amount, use_date').order('id', { ascending: true }).range(from, to),
+  const rows = await readAll<{ card_type: string; total_amount: number | string; use_date: string; settlement_id: string | null }>((from, to) =>
+    db.from(RECEIPTS).select('card_type, total_amount, use_date, settlement_id').order('id', { ascending: true }).range(from, to),
   )
   const month = kstMonthPrefix(now)
   const stats: ExpenseStats = {
     totalCount: 0, totalAmount: 0, corpCount: 0, corpAmount: 0, persCount: 0, persAmount: 0, monthCount: 0, monthAmount: 0,
+    unsettledCount: 0, unsettledAmount: 0,
   }
   for (const r of rows) {
     const amount = num(r.total_amount)
@@ -862,6 +863,10 @@ export async function expenseStats(db: ExpenseDb, now: Date = new Date()): Promi
     if ((r.use_date ?? '').startsWith(month)) {
       stats.monthCount += 1
       stats.monthAmount += amount
+    }
+    if (r.settlement_id === null) {
+      stats.unsettledCount += 1
+      stats.unsettledAmount += amount
     }
   }
   return stats

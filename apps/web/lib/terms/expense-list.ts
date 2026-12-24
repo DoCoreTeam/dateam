@@ -13,6 +13,8 @@ export const EXPENSE_DASHBOARD = {
   total: '전체 기간',
   corp: '법인카드 (전체 기간)',
   pers: '개인카드 (전체 기간)',
+  unsettled: '정산서 미생성',
+  unsettledLink: '정산서 미생성 영수증 목록 보기',
   recentSection: '최근 정산 내역',
   seeAll: '영수증 목록 보기',
   detail: '내역',

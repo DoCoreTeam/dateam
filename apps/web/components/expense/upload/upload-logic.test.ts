@@ -353,6 +353,21 @@ test('다시 읽은 줄은 다른 줄과 중복을 다시 보고, 중복이 아�
 })
 
 
+test('저장된 영수증을 두 형식으로 읽은 뒤 첫 줄을 다시 읽어도 서로를 가리키지 않고 저장 표시를 지킨다', () => {
+  // 운영에 같은 내용이 저장돼 있다: r.jpg 는 서버가 저장된 중복으로, r.webp 는 같은 내용이라 r.jpg 와 동일로 선다
+  const jpg = itemFromScan('r.jpg', scan({ imageHash: 'hj', duplicateOf: SAVED_DUPLICATE }), 'kj')
+  const webp = itemFromScan('r.webp', scan({ imageHash: 'hw', duplicateOf: SAVED_DUPLICATE }), 'kw')
+  const first = markDuplicates([jpg, webp])
+  assert.equal(first[0].duplicateOf, SAVED_DUPLICATE)
+  assert.equal(first[1].duplicateOf, 'r.jpg')
+  // 첫 줄 다시 읽기, 서버는 다시 저장된 중복이라고 알린다
+  const next = applyRescan(first, 'kj', itemFromScan('r.jpg', scan({ imageHash: 'hj', duplicateOf: SAVED_DUPLICATE }), 'kj'))
+  assert.equal(next[0].duplicateOf, SAVED_DUPLICATE)
+  assert.equal(next[1].duplicateOf, 'r.jpg')
+  assert.equal(next[0].selected, false)
+})
+
+
 // ── AI 한도 대기 (I04f) ─────────────────────────────────
 
 test('한도 거절 판정: 429 와 reason 이 맞을 때만, 시각은 읽을 수 있을 때만', () => {

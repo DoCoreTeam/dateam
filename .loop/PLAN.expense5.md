@@ -1,9 +1,9 @@
 # PLAN newAX: 정산서 없이 영수증 저장과 미생성 표시
 플랜 ID: P0195
-플랜 버전: v0.1.2
+플랜 버전: v0.1.3
 상태: 진행중
 지시: ins_0640
-목표 버전: v0.11.121
+목표 버전: v0.11.123
 푸시: 즉시
 작성: 2026-12-24
 시작 커밋: 7f6dd9f0
@@ -73,9 +73,9 @@
 의존: I02
 
 ### I05 CLI, 통계, 실브라우저 확인
-상태: 대기
+상태: 통과
 모드: 경량
-범위: apps/web/lib/actions/defs/work.ts, apps/web/lib/actions/generated/, docs/cli/02-기능대응표.md, apps/web/lib/expense/service.ts, apps/web/lib/expense/types.ts
+범위: apps/web/lib/actions/defs/work.ts, apps/web/lib/actions/generated/, docs/cli/02-기능대응표.md, apps/web/lib/expense/service.ts, apps/web/lib/expense/types.ts, apps/web/components/expense/dashboard/StatCards.tsx, apps/web/components/expense/dashboard/dashboard.module.css, apps/web/lib/terms/expense-list.ts, apps/web/components/expense/upload/upload-logic.ts, apps/web/components/expense/upload/upload-logic.test.ts, packages/teamda-cli/src/generated/spec.json
 감사 기준:
 - work expense receipt-save 가 생성 표와 대응표에 CLI됨, cli gen --check 와 cli-parity 통과
 - 통계 응답에 미생성 건수와 금액
@@ -89,3 +89,4 @@
 - v0.1.0 (2026-12-24) 최초 작성 (ins_0640)
 - v0.1.1 (2026-12-24) I02 범위에 CLI 정의와 생성물(새 창구가 정의 없이 밀리면 cli-parity 가 깨짐), settlements 창구, 이관 스크립트의 짝 없는 영수증 멈춤(리뷰 MEDIUM) 추가 (audit:I02)
 - v0.1.2 (2026-12-24) I03 범위에 UploadClient(중복 창의 그대로 진행 배선), DuplicateConflictModal(주석), I04 범위에 receipts.module.css, receipts-access.test.ts 추가 (audit:I03)
+- v0.1.3 (2026-12-24) I05 범위에 정산 현황 미생성 카드(StatCards, css, terms), 실측에서 찾은 다시 읽기 중복 꼬임 수정(upload-logic), CLI 내장 명세 갱신(spec.json) 추가 (audit:I05)
