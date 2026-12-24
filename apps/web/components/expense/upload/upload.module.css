@@ -22,7 +22,7 @@
   background: var(--surface-muted); color: var(--text-muted);
 }
 .stepCurrent { color: var(--text); font-weight: 600; }
-.stepCurrent .stepNum { background: var(--brand); color: var(--brand-fg); }
+.stepCurrent .stepNum { background: var(--color-brand); color: var(--brand-fg); }
 .stepPast .stepNum { background: var(--success-bg); color: var(--success-text); }
 
 /* 놓는 자리 */
@@ -37,7 +37,7 @@
 .zoneOver { border-color: var(--brand); background: var(--brand-soft); }
 .zoneDisabled { opacity: 0.5; cursor: not-allowed; }
 .zonePrompt { font-weight: 600; color: var(--text); }
-.rejected { margin: var(--space-2) 0 0; color: var(--danger); font-size: var(--fs-sm); }
+.rejected { margin: var(--space-2) 0 0; color: var(--danger-text); font-size: var(--fs-sm); }
 .fileList { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .fileListHead { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-3); }
 .fileRow {
@@ -46,7 +46,7 @@
 }
 .fileName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .iconBtn { display: inline-flex; align-items: center; justify-content: center; background: none; border: none; cursor: pointer; color: var(--text-muted); padding: 2px; }
-.iconBtn:hover { color: var(--danger); }
+.iconBtn:hover { color: var(--danger-text); }
 
 /* 위쪽 요약 바와 아래 고정 바 */
 .infoBar {
@@ -85,11 +85,11 @@
 .count strong { font-size: var(--fs-md); }
 .countDone { color: var(--success-text); }
 .countPending { color: var(--text-muted); }
-.countError { color: var(--danger); }
+.countError { color: var(--danger-text); }
 .progressList { list-style: none; margin: 0; padding: 0; max-height: 13rem; overflow-y: auto; }
 .progressRow { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); font-size: var(--fs-xs); }
 .progressRowActive { background: var(--brand-soft); }
-.rowError { color: var(--danger); text-align: right; max-width: 65%; word-break: break-all; }
+.rowError { color: var(--danger-text); text-align: right; max-width: 65%; word-break: break-all; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .dot { width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--border-color); flex-shrink: 0; }
@@ -115,7 +115,7 @@
 .nameText { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dim { opacity: 0.6; }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.weekend { color: var(--danger); font-weight: 600; }
+.weekend { color: var(--danger-text); font-weight: 600; }
 .chipWarn { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--warning-bg); color: var(--warning-text); border: var(--border-w) solid var(--warning-border); }
 .chipOk { display: inline-block; padding: 0 6px; border-radius: 999px; font-size: var(--fs-xs); background: var(--success-bg); color: var(--success-text); border: var(--border-w) solid var(--success-border); }
 
@@ -127,8 +127,50 @@
 .totalRow span { font-variant-numeric: tabular-nums; }
 .totalLabel { margin-right: auto; color: var(--text-muted); }
 
-/* 줄 편집 */
-.editForm { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); background: var(--surface-subtle); }
+/* 줄 편집. 열리면 화면 안으로 내리는데, 위로는 그 줄의 머리가, 아래로는 고정 바가 가리지 않게 여백을 둔다 */
+.editForm {
+  display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3); background: var(--surface-subtle);
+  scroll-margin-top: calc(var(--control-h) + var(--space-4));
+  scroll-margin-bottom: calc(var(--control-h) + 2 * var(--space-3) + var(--space-4));
+}
+/* 편집 안 원본 미리보기와 칸. 넓으면 왼쪽에 원본, 좁으면 원본이 위 */
+.editBody { display: grid; grid-template-columns: minmax(12rem, 20rem) minmax(0, 1fr); gap: var(--space-3); align-items: start; }
+.editFields { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+@media (max-width: 900px) { .editBody { grid-template-columns: minmax(0, 1fr); } }
+.preview {
+  position: sticky; top: var(--space-3); margin: 0; display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-2); border: var(--border-w) solid var(--border-subtle); border-radius: var(--radius); background: var(--color-surface);
+}
+.previewImgBtn { display: block; width: 100%; padding: 0; border: none; background: var(--surface-muted); border-radius: var(--radius); overflow: hidden; cursor: zoom-in; }
+.previewImgBtn:focus-visible { outline: var(--border-w-2) solid var(--brand); outline-offset: 2px; }
+.previewImg { display: block; width: 100%; max-height: 28rem; object-fit: contain; }
+.previewPdf { width: 100%; height: 28rem; border: none; border-radius: var(--radius); background: var(--surface-muted); }
+.previewEmpty { margin: 0; padding: var(--space-6) var(--space-3); text-align: center; border-radius: var(--radius); background: var(--surface-muted); }
+.previewFoot { display: flex; justify-content: flex-end; }
+/* 받는 동안의 골격. 공용 .skel 위에 미리보기 자리 크기만 준다 */
+.previewLoading { display: flex; align-items: center; justify-content: center; min-height: 16rem; padding: var(--space-3); text-align: center; }
+.previewHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+@media (max-width: 900px) { .preview { position: static; } .previewImg { max-height: 16rem; } .previewPdf { height: 20rem; } }
+
+/* 사람이 써야 하는 칸 묶음과 판독 결과 묶음 */
+.editGroup {
+  display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0;
+  padding: var(--space-3); border: var(--border-w) solid var(--border-subtle); border-radius: var(--radius);
+  background: var(--color-surface);
+}
+.groupTitle { padding: 0 var(--space-1); font-size: var(--fs-sm); font-weight: 700; color: var(--text); }
+.required { margin-left: var(--space-1); font-size: var(--fs-xs); font-weight: 600; color: var(--danger-text); }
+.invalid { border-color: var(--danger); }
+.fieldError { color: var(--danger-text); font-size: var(--fs-xs); }
+/* 채운 지출내역은 알약 안에 요약으로 보인다 (길면 줄임, 전체는 title) */
+.detailPill { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 검토 머리의 지출내역 작성 진행 */
+.titleGroup { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; min-width: 0; }
+.progressInline { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text); font-variant-numeric: tabular-nums; }
+.progressInline .bar { display: inline-block; width: 6rem; }
+.progressInline .barFill { display: block; }
+.blockedReason { margin-right: auto; align-self: center; font-size: var(--fs-sm); color: var(--text); }
 .editHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .editName { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos { font-size: var(--fs-xs); color: var(--text-muted); border: var(--border-w) solid var(--border-color); border-radius: var(--radius); padding: 0 6px; background: var(--color-surface); }

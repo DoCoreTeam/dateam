@@ -2,7 +2,8 @@
 
 // OCR 검토 표 (spec 9.2). 표는 ListSurface 가 그리고, 정렬은 이 검토에서만 쓰므로 주소가 아니라 화면 상태에 둔다
 // 행을 누르면 그 아래에 편집 칸이 펼쳐진다. 봉사료 칸은 봉사료가 있는 줄이 하나라도 있을 때만 보인다
-import { useMemo, useState } from 'react'
+// 열린 줄과 정렬은 검토 단계(ReviewStep)가 들고 있다. 판독 직후와 「다음 빈 줄 작성」이 같은 순서로 줄을 고르게 하려고
+import { useEffect, useMemo, useState } from 'react'
 import { Loader2, RotateCw } from 'lucide-react'
 import ListSurface from '@/components/ui/list/ListSurface'
 import type { ColumnDef } from '@/components/ui/list/types'
@@ -12,11 +13,13 @@ import { useAskDialog } from '@/components/ui/useAskDialog'
 import { EXPENSE_FIELD } from '@/lib/terms/expense'
 import { REVIEW, REVIEW_TABLE, RESCAN, wonText } from '@/lib/terms/expense-upload'
 import {
-  computeTotals, dateWithDay, hasServiceCharge, imageUrl, isPdfName, markEdited, money, needsRescanConfirm, sortItems, supplyOf,
-  type ScanItem,
+  computeTotals, dateWithDay, hasServiceCharge, imageUrl, isPdfName, markEdited, money, needsRescanConfirm, nextIncompleteId,
+  prefetchPlan, reviewRows, supplyOf, type ScanItem,
 } from './upload-logic'
 import { CardPill } from '../receipts/CardPill'
 import ScanRowEditor from './ScanRowEditor'
+import { prefetchPreviews } from './preview-cache'
+import { PREVIEW_CACHE_MAX } from './preview-store'
 import styles from './upload.module.css'
 
 interface Props {
@@ -27,6 +30,12 @@ interface Props {
   imageOpen: boolean
   /** 줄마다 다시 읽기 (useUploadFlow 의 rescan) */
   rescan: RescanControl
+  /** 표 정렬. 다음 빈 줄도 이 순서로 고른다 */
+  query: ListQuery
+  onQueryChange: (patch: Partial<ListQuery>) => void
+  /** 편집이 열린 줄 */
+  editing: string | null
+  onEdit: (clientId: string | null) => void
 }
 
 export interface RescanControl {
@@ -59,7 +68,10 @@ function RescanCell({ item, rescan, onRun }: { item: ScanItem; rescan: RescanCon
   )
 }
 
-const BASE_QUERY: ListQuery = { q: '', sort: { key: 'useDate', dir: 'asc' }, filters: {}, view: 'table', size: 100, mode: 'pages', page: 1 }
+/** 미리 받는 원본 수. 보관 상한에서 화면에 걸리는 몫(열린 줄과 원본 창)을 남긴다 */
+const PREFETCH_LIMIT = PREVIEW_CACHE_MAX - 4
+
+export const REVIEW_BASE_QUERY: ListQuery = { q: '', sort: { key: 'useDate', dir: 'asc' }, filters: {}, view: 'table', size: 100, mode: 'pages', page: 1 }
 const rowKey = (r: ScanItem) => r.clientId
 
 // 썸네일은 파일명이 아니라 실제로 저장된 형식으로 고른다. 큰 PDF 는 브라우저에서 JPEG 로 바뀌어 올라가
@@ -96,9 +108,8 @@ function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void, 
         <span className={`${styles.nameCell}${r.selected ? '' : ` ${styles.dim}`}`}>
           <span className={styles.nameText} title={r.vendorName}>{r.vendorName}</span>
           {r.duplicateOf && <span className="status-pill status-pill-warn" title={r.duplicateOf}>{REVIEW.badgeDup}</span>}
-          {r.expenseDetail?.trim()
-            ? <span className="status-pill status-pill-ok" title={r.expenseDetail}>{REVIEW.badgeFilled}</span>
-            : r.selected && <span className={styles.faint}>{REVIEW_TABLE.expenseMissing}</span>}
+          {!r.expenseDetail?.trim() && r.selected && <span className="status-pill status-pill-warn">{REVIEW_TABLE.expenseMissing}</span>}
+          {r.expenseDetail?.trim() && <span className={`status-pill status-pill-ok ${styles.detailPill}`} title={r.expenseDetail}>{r.expenseDetail}</span>}
         </span>
       ),
     },
@@ -119,13 +130,22 @@ function buildColumns(showService: boolean, onOpenImage: (r: ScanItem) => void, 
   return cols
 }
 
-export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpen, rescan }: Props) {
+export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpen, rescan, query, onQueryChange, editing, onEdit }: Props) {
   const { ask, dialog } = useAskDialog()
-  const [query, setQuery] = useState<ListQuery>(BASE_QUERY)
-  const [editing, setEditing] = useState<string | null>(null)
+  const setEditing = onEdit
 
   const ok = useMemo(() => items.filter((r) => !r.error), [items])
-  const rows = useMemo(() => sortItems(ok, query.sort.key, query.sort.dir), [ok, query.sort.key, query.sort.dir])
+  const rows = useMemo(() => reviewRows(items, query.sort.key, query.sort.dir), [items, query.sort.key, query.sort.dir])
+
+  // 「저장하고 다음」이 갈 빈 줄들의 원본을 순서대로 둘씩 미리 받아 두어, 빨리 넘겨도 미리보기가 바로 보이게 한다
+  // 보관 상한 안에서만 받고(화면에 걸린 몫을 남김), 열린 줄이나 빈 줄이 바뀌면 남은 순서를 다시 짠다
+  const plan = prefetchPlan(rows, editing, PREFETCH_LIMIT)
+  const planKey = plan.map((p) => `${p.hash}\u0000${p.filename}`).join('\u0001')
+  useEffect(() => {
+    if (!planKey) return
+    const list = planKey.split('\u0001').map((s) => { const [hash, filename] = s.split('\u0000'); return { hash, filename } })
+    return prefetchPreviews(list)
+  }, [planKey])
   const showService = hasServiceCharge(items)
   const totals = computeTotals(items)
   const columns = buildColumns(showService, onOpenImage, (r) => <RescanCell item={r} rescan={rescan} onRun={() => void runRescan(r)} />)
@@ -154,20 +174,22 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
   function saveRow(saved: ScanItem) {
     const before = items.find((r) => r.clientId === saved.clientId)
     const next = before ? markEdited(before, saved) : saved
-    onChange(items.map((r) => (r.clientId === next.clientId ? next : r)))
-    const i = rows.findIndex((r) => r.clientId === next.clientId)
-    const following = i >= 0 && i < rows.length - 1 ? rows[i + 1] : null
+    const nextItems = items.map((r) => (r.clientId === next.clientId ? next : r))
+    onChange(nextItems)
+    // 다음은 바로 아래 줄이 아니라 지출내역이 빈 다음 줄이다. 고친 날짜로 순서가 바뀔 수 있어 저장한 값으로 다시 줄 세운다
+    const nextRows = reviewRows(nextItems, query.sort.key, query.sort.dir)
+    const followingId = nextIncompleteId(nextRows, next.clientId)
+    const following = followingId ? nextRows.find((r) => r.clientId === followingId) ?? null : null
+    // 원본은 편집 안에 함께 보이므로 창을 띄우지 않는다 (창이 편집 칸을 덮고 초점을 뒤에 남겼다)
     setEditing(following?.clientId ?? null)
-    // 다음 줄을 열면 그 영수증 원본을 먼저 띄운다 (Esc 로 닫고 바로 입력)
-    if (following?.imageHash) onOpenImage(following)
   }
 
   function toggleRow(r: ScanItem) {
     if (editing === r.clientId) { setEditing(null); return }
     // 다시 읽는 동안 편집 칸을 열면 끝난 뒤 옛 값으로 저장된다
     if (rescan.running.has(r.clientId)) return
+    // 직접 눌러 열 때도 작성 흐름과 같이 편집 안 미리보기로 원본을 보인다
     setEditing(r.clientId)
-    if (r.imageHash) onOpenImage(r)
   }
 
   return (
@@ -177,7 +199,7 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
         columns={columns}
         query={query}
         rowKey={rowKey}
-        onChange={(patch) => setQuery((q) => ({ ...q, ...patch }))}
+        onChange={onQueryChange}
         empty={{ title: REVIEW.emptyTitle, description: REVIEW.emptyDesc }}
         onRowClick={toggleRow}
         renderExpanded={(r) => (r.clientId === editing ? (
@@ -186,9 +208,11 @@ export default function ScanReviewTable({ items, onChange, onOpenImage, imageOpe
             item={r}
             position={rows.findIndex((x) => x.clientId === r.clientId) + 1}
             count={rows.length}
+            hasNext={nextIncompleteId(rows, r.clientId) !== null}
             onSave={saveRow}
             onCancel={() => setEditing(null)}
             imageOpen={imageOpen}
+            onOpenImage={() => onOpenImage(r)}
           />
         ) : null)}
         selection={{

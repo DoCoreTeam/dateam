@@ -10,6 +10,8 @@ import { surfaceOf, adminEntryFor } from '@/lib/nav/surface'
 import { serviceSwitchLinks, SERVICE_SWITCH_LABEL } from '@/lib/nav/service-switch'
 import { THEMES, type ThemeId } from '@/lib/themes'
 import { clearPersistedSwrCache } from '@/lib/swr-persist'
+import { clearPreviewCache } from '@/components/expense/upload/preview-store'
+import { clearUploadDrafts } from '@/components/expense/upload/draft-store'
 import styles from './sidebar-profile.module.css'
 import { SESSION_ONLY_COOKIE } from '@/lib/auth/session-persistence'
 
@@ -128,6 +130,8 @@ export default function SidebarProfile({ name, email, isAdmin = false, currentTh
     const supabase = createClient()
     await supabase.auth.signOut()
     clearPersistedSwrCache() // 공유 PC 데이터 잔류 차단
+    clearPreviewCache() // 받아 둔 영수증 원본(blob)도 놓는다, 클라이언트 이동이라 탭 메모리가 그대로 남는다
+    clearUploadDrafts() // 영수증 검토 초안도 지운다, 다시 로그인하면 판독 결과가 되살아났다
     // 「로그인 상태 유지」 선택도 지운다, 다음 로그인이 다시 고른다
     document.cookie = `${SESSION_ONLY_COOKIE}=; Max-Age=0; path=/`
     router.push('/login')

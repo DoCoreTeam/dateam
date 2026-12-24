@@ -2,12 +2,14 @@
 
 // 영수증 올리기 화면 (spec 9.2): 업로드, 처리 중, OCR 검토, 완료 네 단계를 주소 하나에서 넘긴다
 // 상태와 동작은 useUploadFlow 가 들고, 이 파일은 단계마다 조각을 고르기만 한다
+import { useEffect } from 'react'
 import { Lock, Play, RotateCcw } from 'lucide-react'
 import EmptyState from '@/components/ui/EmptyState'
 import NbButton from '@/components/ui/nb/NbButton'
 import { UPLOAD_BAR, UPLOAD_ZONE } from '@/lib/terms/expense-upload'
 import { EXPENSE_LIST } from '@/lib/terms/expense-list'
 import { totalMegabytes } from './upload-logic'
+import { clearPreviewCache } from './preview-store'
 import { useUploadFlow, type UploadFlowState } from './useUploadFlow'
 import { useUploadToast } from './UploadToast'
 import StepIndicator from './StepIndicator'
@@ -56,6 +58,8 @@ interface UploadClientProps {
 export default function UploadClient({ canWrite }: UploadClientProps) {
   const { show, toast } = useUploadToast()
   const flow = useUploadFlow(show)
+  // 올리기 화면을 떠나면 받아 둔 영수증 원본을 이 탭에서 놓는다
+  useEffect(() => () => clearPreviewCache(), [])
 
   if (!canWrite) {
     return (

@@ -79,9 +79,15 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
   // 다시 읽는 줄과 그 줄의 실패 사유. 실패해도 줄은 실패 배너로 옮기지 않고 있던 값을 남긴다
   const [rescanning, setRescanning] = useState<ReadonlySet<string>>(() => new Set())
   const [rescanErrors, setRescanErrors] = useState<Readonly<Record<string, string>>>({})
+  // 판독 결과가 새로 들어온 횟수(처음 읽기, 되살리기, 파일 추가, 실패 다시 시도, 다시 읽기).
+  // 검토 단계는 이 값이 바뀌면 열린 편집이 없을 때 지출내역이 빈 첫 줄을 연다
+  const [scanSeq, setScanSeq] = useState(0)
+  const bumpScan = useCallback(() => setScanSeq((n) => n + 1), [])
   const cancelRef = useRef({ cancelled: false, ctrl: new AbortController() })
   // 초안 키는 사용자 id 를 붙인다. 세션은 쿠키에서 읽으므로 네트워크를 안 탄다. 모르면 초안을 쓰지 않는다
-  const [draftKey, setDraftKey] = useState<string | null>(null)
+  // 초안의 주인(지금 사용자 id). 키에도 붙고 초안 안에도 적어, 다른 사람의 초안은 되살리지 않는다
+  const [draftOwner, setDraftOwner] = useState<string | null>(null)
+  const draftKey = draftKeyFor(draftOwner)
 
   // 다른 화면에 갔다 와도 검토하던 내용을 되살린다. 첫 그림은 서버와 같아야 해서 붙은 뒤에 읽는다
   useEffect(() => {
@@ -89,12 +95,14 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     // 사용자 구분이 없던 옛 키는 누구 것인지 모르므로 지운다
     window.localStorage.removeItem(DRAFT_KEY)
     void createClient().auth.getSession().then(({ data }) => {
-      const key = draftKeyFor(data.session?.user.id)
-      if (!alive || !key) return
-      setDraftKey(key)
-      const restored = parseDraft(window.localStorage.getItem(key), Date.now())
+      const owner = data.session?.user.id ?? null
+      const key = draftKeyFor(owner)
+      if (!alive || !owner || !key) return
+      setDraftOwner(owner)
+      const restored = parseDraft(window.localStorage.getItem(key), Date.now(), owner)
       if (!restored) { window.localStorage.removeItem(key); return }
       setItems(restored)
+      setScanSeq((n) => n + 1)
       setStep('review')
       show('info', DRAFT.restored)
     }).catch(() => { /* 세션을 못 읽으면 초안 없이 간다 */ })
@@ -102,9 +110,9 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
   }, [show])
 
   useEffect(() => {
-    if (!draftKey || step !== 'review' || items.length === 0) return
-    try { window.localStorage.setItem(draftKey, serializeDraft(items, Date.now())) } catch { /* 용량이 차도 작업은 이어간다 */ }
-  }, [items, step, draftKey])
+    if (!draftKey || !draftOwner || step !== 'review' || items.length === 0) return
+    try { window.localStorage.setItem(draftKey, serializeDraft(items, Date.now(), draftOwner)) } catch { /* 용량이 차도 작업은 이어간다 */ }
+  }, [items, step, draftKey, draftOwner])
 
   const clearDraft = useCallback(() => { if (draftKey) window.localStorage.removeItem(draftKey) }, [draftKey])
 
@@ -117,9 +125,10 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     if (cancel.cancelled) return
     const marked = markDuplicates(results)
     setItems(marked)
+    bumpScan()
     setStep('review')
     if (marked.length > 0 && marked.every((r) => r.error)) show('error', SCAN_ERROR.allFailed)
-  }, [files, show])
+  }, [files, show, bumpScan])
 
   const cancelScan = useCallback(() => {
     cancelRef.current.cancelled = true
@@ -133,13 +142,14 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     setIsAdding(true)
     const results = await scanBatch(addFiles, setAddBatch, { cancelled: false, ctrl: new AbortController() })
     setItems((prev) => mergeAdded(prev, results))
+    bumpScan()
     setFiles((prev) => [...prev, ...addFiles.filter((f) => !prev.some((p) => fileKey(p) === fileKey(f)))])
     setAddFiles([])
     setAddBatch(EMPTY_BATCH)
     setShowAdd(false)
     setIsAdding(false)
     show('success', REVIEW.addDone(results.length))
-  }, [addFiles, show])
+  }, [addFiles, show, bumpScan])
 
   const failedIds = new Set(items.filter((r) => r.error).map((r) => r.clientId))
   const retrySources = files.filter((f) => failedIds.has(fileKey(f)))
@@ -151,6 +161,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
       const results = await scanBatch(retrySources, () => {}, { cancelled: false, ctrl: new AbortController() })
       setItems((prev) => replaceRetried(prev, results))
       const ok = results.filter((r) => !r.error).length
+      if (ok > 0) bumpScan()
       if (ok > 0) show('success', REVIEW.retryDone(ok))
       else show('error', REVIEW.retryAllFailed)
     } catch {
@@ -158,7 +169,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     } finally {
       setIsRetrying(false)
     }
-  }, [retrySources, show])
+  }, [retrySources, show, bumpScan])
 
   const canRescan = useCallback((clientId: string) => rescanSource(files, clientId) !== null, [files])
 
@@ -172,6 +183,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
       const out = await scanFile(source, undefined, { fresh: true })
       if (out.ok) {
         setItems((prev) => applyRescan(prev, clientId, itemFromScan(source.name, out.data, clientId)))
+        bumpScan()
         show('success', RESCAN.done(out.data.vendorName || source.name))
       } else {
         setRescanErrors((prev) => ({ ...prev, [clientId]: out.error }))
@@ -181,7 +193,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     } finally {
       setRescanning((prev) => new Set([...prev].filter((id) => id !== clientId)))
     }
-  }, [files, show])
+  }, [files, show, bumpScan])
 
   const create = useCallback(async (allowDuplicates = false, override?: ScanItem[]) => {
     const working = override ?? items
@@ -270,6 +282,8 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     addFiles, setAddFiles, addBatch, isAdding, showAdd, setShowAdd, runAdd,
     isRetrying, canRetry: retrySources.length > 0, retryFailed,
     rescan: { canRun: canRescan, running: rescanning, errors: rescanErrors, run: rescanRow },
+    /** 판독 결과가 새로 들어온 횟수. 검토 단계가 빈 줄 편집을 자동으로 여는 신호 */
+    scanSeq,
     conflicts, setConflicts, creating, create, saving, save, proceedAnyway, excludeAndCreate, done, reset,
     /** 만들기나 저장이 도는 중, 아래 바의 단추를 함께 끈다 */
     busy: creating || saving,

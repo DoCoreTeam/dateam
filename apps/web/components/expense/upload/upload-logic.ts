@@ -54,7 +54,8 @@ export const PDF_RENDER_SCALE = 2
 export const PDF_RENDER_MAX_WIDTH = 1600
 
 /** 초안 보존. 키는 이 제품 이름으로, 기간은 DARA 와 같은 24시간 */
-export const DRAFT_KEY = 'expense_ocr_draft'
+import { DRAFT_KEY } from './draft-store.ts'
+export { DRAFT_KEY }
 export const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 const PERSONAL: CardType = '개인카드'
@@ -340,6 +341,54 @@ export function missingExpenseCount(items: readonly ScanItem[]): number {
   return selectedItems(items).filter((r) => !r.expenseDetail?.trim()).length
 }
 
+/** 지출내역을 써야 하는 줄: 판독이 됐고 골라졌는데 지출내역이 비었다 (중복으로 빠진 줄은 골라지지 않아 빠진다) */
+export function needsExpense(r: Pick<ScanItem, 'error' | 'selected' | 'expenseDetail'>): boolean {
+  return !r.error && r.selected && !r.expenseDetail?.trim()
+}
+
+/** 검토 표가 보이는 순서의 줄: 판독이 된 줄만, 표의 정렬을 따른다 */
+export function reviewRows(items: readonly ScanItem[], key: string, dir: 'asc' | 'desc'): ScanItem[] {
+  return sortItems(items.filter((r) => !r.error), key, dir)
+}
+
+/**
+ * 보이는 순서(rows)에서 afterId 다음의 지출내역 빈 줄. 뒤에 없으면 앞에서 찾고 afterId 자신은 고르지 않는다.
+ * afterId 가 없거나 목록에 없으면 처음부터 찾는다. 빈 줄이 없으면 null
+ */
+export function nextIncompleteId(rows: readonly ScanItem[], afterId: string | null): string | null {
+  return rowsAfter(rows, afterId).find(needsExpense)?.clientId ?? null
+}
+
+/** afterId 다음 줄부터 끝까지, 이어서 처음부터 afterId 앞까지. afterId 자신은 빠지고, 없으면 처음부터 전부 */
+function rowsAfter(rows: readonly ScanItem[], afterId: string | null): readonly ScanItem[] {
+  const at = afterId === null ? -1 : rows.findIndex((r) => r.clientId === afterId)
+  return at < 0 ? rows : [...rows.slice(at + 1), ...rows.slice(0, at)]
+}
+
+/**
+ * 미리 받을 원본: 열린 줄 다음의 지출내역 빈 줄부터 「저장하고 다음」이 갈 순서대로, 같은 원본은 한 번, limit 장까지.
+ * 열린 줄은 화면이 이미 받으므로 빠진다
+ */
+export function prefetchPlan(rows: readonly ScanItem[], afterId: string | null, limit: number): { hash: string; filename: string }[] {
+  const out: { hash: string; filename: string }[] = []
+  // 열린 줄의 원본은 화면이 이미 받으므로 같은 원본인 다른 줄도 다시 넣지 않는다
+  const openHash = afterId === null ? null : rows.find((r) => r.clientId === afterId)?.imageHash
+  const seen = new Set<string>(openHash ? [openHash] : [])
+  for (const r of rowsAfter(rows, afterId)) {
+    if (out.length >= limit) break
+    if (!needsExpense(r) || !r.imageHash || seen.has(r.imageHash)) continue
+    seen.add(r.imageHash)
+    out.push({ hash: r.imageHash, filename: r.filename })
+  }
+  return out
+}
+
+/** 지출내역 작성 진행: 골라진 줄 가운데 지출내역을 채운 수와 전체 수 */
+export function expenseProgress(items: readonly ScanItem[]): { done: number; total: number } {
+  const sel = selectedItems(items)
+  return { done: sel.filter((r) => Boolean(r.expenseDetail?.trim())).length, total: sel.length }
+}
+
 /**
  * 보낼 본문 (정산서 만들기와 정산서 없이 저장이 같은 꼴). 줄 값이 먼저이고 비면 공통값이다.
  * 공통 카드 구분은 첫 줄의 것을 쓴다. DARA 는 늘 개인카드를 보내 법인 정산서 파일명이 「개인」이 됐다.
@@ -395,15 +444,17 @@ export function isSavedDuplicate(duplicateOf: string | null | undefined): boolea
   return duplicateOf === SAVED_DUPLICATE
 }
 
-export function serializeDraft(items: readonly ScanItem[], now: number): string {
-  return JSON.stringify({ results: items, savedAt: now })
+/** 초안을 글로. 누구 것인지(owner)를 함께 적어, 다른 사람으로 되살리지 않게 한다 */
+export function serializeDraft(items: readonly ScanItem[], now: number, owner: string): string {
+  return JSON.stringify({ results: items, savedAt: now, owner })
 }
 
-/** 보관한 초안을 읽는다. 비었거나 깨졌거나 24시간이 지났으면 null */
-export function parseDraft(raw: string | null, now: number): ScanItem[] | null {
-  if (!raw) return null
+/** 보관한 초안을 읽는다. 비었거나 깨졌거나 24시간이 지났거나 지금 사용자(owner)의 것이 아니면 null (적힌 사람이 없어도 버린다) */
+export function parseDraft(raw: string | null, now: number, owner: string): ScanItem[] | null {
+  if (!raw || !owner) return null
   try {
-    const d = JSON.parse(raw) as { results?: unknown; savedAt?: unknown }
+    const d = JSON.parse(raw) as { results?: unknown; savedAt?: unknown; owner?: unknown }
+    if (d.owner !== owner) return null
     if (!Array.isArray(d.results) || d.results.length === 0) return null
     const savedAt = typeof d.savedAt === 'number' ? d.savedAt : 0
     if (now - savedAt > DRAFT_MAX_AGE_MS) return null
@@ -470,6 +521,14 @@ export function dateWithDay(useDate: string): { text: string; weekend: boolean }
 export function money(n: number, withUnit = false): string {
   const s = fmtNumOr(n, '0')
   return withUnit ? wonText(s) : s
+}
+
+/** 받은 원본의 보이는 방식. 창구가 준 형식이 먼저이고, 형식을 모르면 파일명으로 가른다 (큰 PDF 는 JPEG 로 바뀌어 올라간다) */
+export function previewKindOf(contentType: string, filename: string): 'image' | 'pdf' {
+  const type = contentType.toLowerCase()
+  if (type.includes('pdf')) return 'pdf'
+  if (type.startsWith('image/')) return 'image'
+  return isPdfName(filename) ? 'pdf' : 'image'
 }
 
 export function isPdfName(name: string): boolean {

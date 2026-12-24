@@ -14,8 +14,10 @@ import {
   scanEndpoint, ocrFieldsChanged, markEdited, needsRescanConfirm, rescanSource, applyRescan,
   budgetDenialOf, budgetHoldUntil, nextBudgetHold, waitSecondsLeft, createScanHold, retimeWaiting,
   BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS, BUDGET_MAX_WAITS, type ScanClock, type ProgressItem,
-  isSavedDuplicate, SAVED_DUPLICATE,
+  isSavedDuplicate, SAVED_DUPLICATE, needsExpense, nextIncompleteId, expenseProgress, reviewRows, previewKindOf, prefetchPlan,
 } from './upload-logic.ts'
+import { createPreviewStore, runPrefetchQueue } from './preview-store.ts'
+import { clearDraftsIn, isDraftKey } from './draft-store.ts'
 import { UPLOAD_LIMIT, UPLOAD_ZONE, SCAN_PROGRESS } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
 
@@ -138,12 +140,12 @@ test('중복 제외와 그래도 포함', () => {
 
 test('초안은 24시간 보존, 깨졌거나 비면 버린다', () => {
   const now = 1_000_000_000
-  const raw = serializeDraft([item('a')], now)
-  assert.equal(parseDraft(raw, now + 1000)?.length, 1)
-  assert.equal(parseDraft(raw, now + DRAFT_MAX_AGE_MS + 1), null)
-  assert.equal(parseDraft('{', now), null)
-  assert.equal(parseDraft(serializeDraft([], now), now), null)
-  assert.equal(parseDraft(null, now), null)
+  const raw = serializeDraft([item('a')], now, 'u1')
+  assert.equal(parseDraft(raw, now + 1000, 'u1')?.length, 1)
+  assert.equal(parseDraft(raw, now + DRAFT_MAX_AGE_MS + 1, 'u1'), null)
+  assert.equal(parseDraft('{', now, 'u1'), null)
+  assert.equal(parseDraft(serializeDraft([], now, 'u1'), now, 'u1'), null)
+  assert.equal(parseDraft(null, now, 'u1'), null)
 })
 
 test('동시 처리: 넷씩, 순서 유지, 취소하면 다음 파일부터 멈춘다', async () => {
@@ -210,8 +212,8 @@ test('같은 이름 두 파일: 추가 다시시도 선택해제가 서로를 �
 })
 
 test('옛 초안(clientId 없음)은 파일명을 키로 되살린다', () => {
-  const legacy = JSON.stringify({ results: [{ filename: 'a.png', vendorName: 'x' }], savedAt: 10 })
-  assert.equal(parseDraft(legacy, 20)?.[0].clientId, 'a.png')
+  const legacy = JSON.stringify({ results: [{ filename: 'a.png', vendorName: 'x' }], savedAt: 10, owner: 'u1' })
+  assert.equal(parseDraft(legacy, 20, 'u1')?.[0].clientId, 'a.png')
 })
 
 test('초안 키는 사용자 id 를 붙이고, 모르면 보관하지 않는다', () => {
@@ -501,4 +503,184 @@ test('HEIC 변환기는 eval 없는 판을 쓰고 제한 시간을 건다 (운�
   const dist = readFileSync(createRequire(import.meta.url).resolve('heic-to/csp'), 'utf8')
   assert.equal((dist.match(/new Function/g) ?? []).length, 0, '변환기 꾸러미에 new Function 이 있다')
   assert.equal((dist.match(/(^|[^\w.$])eval\(/g) ?? []).length, 0, '변환기 꾸러미에 eval 이 있다')
+})
+
+test('다음 빈 줄: 보이는 순서로 afterId 다음, 없으면 앞에서 찾고 자기 줄과 중복 제외 줄은 고르지 않는다', () => {
+  const a = { ...item('a.png'), clientId: 'a', expenseDetail: '' }
+  const b = { ...item('b.png'), clientId: 'b', expenseDetail: '회식' }
+  const c = { ...item('c.png'), clientId: 'c', expenseDetail: '  ' }
+  const dup = { ...item('d.png'), clientId: 'd', expenseDetail: '', selected: false, duplicateOf: 'a.png' }
+  const bad = { ...failedItem('e.png', '실패'), clientId: 'e' }
+  const rows = [a, b, dup, c, bad]
+  // 처음 열 때는 첫 빈 줄
+  assert.equal(nextIncompleteId(rows, null), 'a')
+  // a 다음은 b(채움), d(중복으로 빠짐)를 건너 c
+  assert.equal(nextIncompleteId(rows, 'a'), 'c')
+  // 뒤에 없으면 앞에서 찾는다
+  assert.equal(nextIncompleteId(rows, 'c'), 'a')
+  // 목록에 없는 id 는 처음부터
+  assert.equal(nextIncompleteId(rows, 'zz'), 'a')
+  // 자기 줄만 비었으면 다음은 없다
+  assert.equal(nextIncompleteId([a, b], 'a'), null)
+  assert.equal(nextIncompleteId([b], null), null)
+  assert.equal(nextIncompleteId([], null), null)
+  // 중복을 다시 넣으면(골라지면) 빈 줄로 센다
+  assert.equal(nextIncompleteId([b, { ...dup, selected: true }], 'b'), 'd')
+})
+
+test('지출내역이 필요한 줄과 진행 수: 골라진 판독 줄만 센다', () => {
+  assert.equal(needsExpense({ error: null, selected: true, expenseDetail: '' }), true)
+  assert.equal(needsExpense({ error: null, selected: true, expenseDetail: ' 미팅 ' }), false)
+  assert.equal(needsExpense({ error: null, selected: false, expenseDetail: '' }), false)
+  assert.equal(needsExpense({ error: '실패', selected: true, expenseDetail: '' }), false)
+  const rows = [
+    { ...item('a.png'), expenseDetail: '회식' },
+    { ...item('b.png'), expenseDetail: '' },
+    { ...item('c.png'), expenseDetail: '', selected: false },
+    failedItem('d.png', '실패'),
+  ]
+  assert.deepEqual(expenseProgress(rows), { done: 1, total: 2 })
+  assert.deepEqual(expenseProgress([]), { done: 0, total: 0 })
+})
+
+test('검토 표 순서: 실패 줄을 빼고 표의 정렬을 따른다 (다음 빈 줄도 이 순서로 고른다)', () => {
+  const late = { ...item('late.png', { useDate: '2026.11.05.12:00:00' }), clientId: 'late', expenseDetail: '' }
+  const early = { ...item('early.png', { useDate: '2026.11.01.12:00:00' }), clientId: 'early', expenseDetail: '' }
+  const bad = { ...failedItem('x.png', '실패'), clientId: 'x' }
+  const asc = reviewRows([late, bad, early], 'useDate', 'asc')
+  assert.deepEqual(asc.map((r) => r.clientId), ['early', 'late'])
+  assert.equal(nextIncompleteId(asc, null), 'early')
+  assert.equal(nextIncompleteId(reviewRows([late, bad, early], 'useDate', 'desc'), null), 'late')
+})
+
+test('미리보기 형식: 창구가 준 형식이 먼저, 모르면 파일명으로 가른다 (큰 PDF 는 JPEG 로 올라간다)', () => {
+  assert.equal(previewKindOf('application/pdf', 'a.jpg'), 'pdf')
+  assert.equal(previewKindOf('image/jpeg', 'a.pdf'), 'image')
+  assert.equal(previewKindOf('IMAGE/PNG', 'a.png'), 'image')
+  assert.equal(previewKindOf('', 'a.PDF'), 'pdf')
+  assert.equal(previewKindOf('application/octet-stream', 'a.png'), 'image')
+})
+
+/** 원본 보관소 시험용: 받기 함수가 주소를 만들고, 놓은 주소를 모은다 */
+function storeFixture(max: number) {
+  const revoked: string[] = []
+  const store = createPreviewStore({ max, revoke: (url) => revoked.push(url) })
+  const fetcher = (key: string) => async () => ({ url: `blob:${key}`, kind: 'image' as const })
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+  return { store, revoked, fetcher, tick }
+}
+
+test('원본 보관소: 넘치면 오래 안 쓴 것부터 놓되 화면에 걸린(참조 있는) 것은 놓지 않는다', async () => {
+  const { store, revoked, fetcher, tick } = storeFixture(2)
+  const a = store.acquire('a', fetcher('a'))
+  await store.load('b', fetcher('b'))
+  await store.load('c', fetcher('c'))
+  await tick()
+  // a 는 가장 오래됐지만 걸려 있어 남고, 참조 0 인 b 가 나간다
+  assert.deepEqual(store.keys(), ['a', 'c'])
+  assert.deepEqual(revoked, ['blob:b'])
+  // 풀면 다음 넘침 때 내보낼 수 있다, release 를 두 번 불러도 한 번만 푼다
+  a.release(); a.release()
+  await store.load('d', fetcher('d'))
+  await tick()
+  assert.deepEqual(store.keys(), ['c', 'd'])
+  assert.deepEqual(revoked, ['blob:b', 'blob:a'])
+})
+
+test('원본 보관소: 미리 받기는 최근성을 올리지 않고, 다시 받지 않는다', async () => {
+  const { store, revoked, fetcher, tick } = storeFixture(2)
+  let calls = 0
+  const counted = (key: string) => async () => { calls += 1; return { url: `blob:${key}`, kind: 'image' as const } }
+  await store.load('a', counted('a'))
+  await store.load('b', counted('b'))
+  // a 를 미리 받기로 다시 불러도 받지 않고 순서도 그대로
+  await store.load('a', counted('a'), { touch: false })
+  assert.equal(calls, 2)
+  assert.deepEqual(store.keys(), ['a', 'b'])
+  await store.load('c', fetcher('c'))
+  await tick()
+  assert.deepEqual(revoked, ['blob:a'])
+  // 화면에 걸면(acquire) 최근이 된다
+  store.acquire('b', fetcher('b'))
+  assert.deepEqual(store.keys(), ['c', 'b'])
+})
+
+test('원본 보관소: 비우면 걸린 것과 받는 중이던 것까지 전부 놓는다 (로그아웃, 화면 떠남)', async () => {
+  const { store, revoked, fetcher, tick } = storeFixture(5)
+  store.acquire('a', fetcher('a'))
+  await store.load('b', fetcher('b'))
+  let finish: (v: { url: string; kind: 'image' }) => void = () => {}
+  const slow = store.load('c', () => new Promise((r) => { finish = r }))
+  store.clear()
+  assert.deepEqual(store.keys(), [])
+  finish({ url: 'blob:c', kind: 'image' })
+  await slow
+  await tick()
+  assert.deepEqual([...revoked].sort(), ['blob:a', 'blob:b', 'blob:c'])
+})
+
+test('원본 보관소: 못 받은 것은 들고 있지 않아 다음에 다시 받는다', async () => {
+  const { store, tick } = storeFixture(5)
+  assert.equal(await store.load('a', async () => null), null)
+  await tick()
+  assert.deepEqual(store.keys(), [])
+  assert.equal(await store.load('b', async () => { throw new Error('x') }), null)
+  await tick()
+  assert.deepEqual(store.keys(), [])
+})
+
+test('초안은 적힌 주인과 지금 사용자가 같을 때만 되살린다 (주인이 없거나 다르면 버린다)', () => {
+  const now = 1_000_000_000
+  const raw = serializeDraft([item('a')], now, 'u1')
+  assert.equal(parseDraft(raw, now, 'u1')?.length, 1)
+  assert.equal(parseDraft(raw, now, 'u2'), null)
+  assert.equal(parseDraft(raw, now, ''), null)
+  const ownerless = JSON.stringify({ results: [item('a')], savedAt: now })
+  assert.equal(parseDraft(ownerless, now, 'u1'), null)
+})
+
+test('로그아웃 때 이 브라우저의 검토 초안(옛 키와 사용자별 키)만 전부 지운다', () => {
+  const data = new Map<string, string>([
+    [DRAFT_KEY, 'old'], [`${DRAFT_KEY}:u1`, 'a'], [`${DRAFT_KEY}:u2`, 'b'], ['expense_ocr_draftX', 'keep'], ['theme', 'keep'],
+  ])
+  const storage = {
+    get length() { return data.size },
+    key: (i: number) => [...data.keys()][i] ?? null,
+    removeItem: (k: string) => { data.delete(k) },
+  }
+  const removed = clearDraftsIn(storage)
+  assert.deepEqual(removed.sort(), [DRAFT_KEY, `${DRAFT_KEY}:u1`, `${DRAFT_KEY}:u2`].sort())
+  assert.deepEqual([...data.keys()].sort(), ['expense_ocr_draftX', 'theme'])
+  assert.equal(isDraftKey(null), false)
+})
+
+test('미리 받을 원본: 열린 줄 다음 빈 줄부터 순서대로, 같은 원본 한 번, 상한까지', () => {
+  const mk = (id: string, hash: string | null, detail = '') => ({ ...item(`${id}.png`), clientId: id, imageHash: hash, expenseDetail: detail })
+  const rows = [mk('a', 'ha'), mk('b', 'hb', '회식'), mk('c', 'hc'), mk('d', null), mk('e', 'hc'), mk('f', 'hf')]
+  // a 가 열려 있으면 a 는 빼고 c, f (b 는 채움, d 는 원본 없음, e 는 c 와 같은 원본)
+  assert.deepEqual(prefetchPlan(rows, 'a', 10).map((p) => p.hash), ['hc', 'hf'])
+  // c 가 열려 있으면 뒤의 f 다음 앞으로 돌아 a
+  assert.deepEqual(prefetchPlan(rows, 'c', 10).map((p) => p.hash), ['hf', 'ha'])
+  assert.deepEqual(prefetchPlan(rows, null, 2).map((p) => p.hash), ['ha', 'hc'])
+  assert.deepEqual(prefetchPlan(rows, null, 0), [])
+})
+
+test('미리 받기 줄: 앞에서부터 둘씩 차례로, 취소하면 다음 것을 시작하지 않는다', async () => {
+  const started: string[] = []
+  let running = 0
+  let peak = 0
+  const load = async (k: string) => {
+    started.push(k); running += 1; peak = Math.max(peak, running)
+    await new Promise((r) => setTimeout(r, 2))
+    running -= 1
+    if (k === 'b') throw new Error('x')
+  }
+  await runPrefetchQueue(['a', 'b', 'c', 'd', 'e'], load, { concurrency: 2, isCancelled: () => false })
+  assert.deepEqual(started, ['a', 'b', 'c', 'd', 'e'])
+  assert.equal(peak, 2)
+  // 실패한 것이 있어도 나머지를 받는다(위 b), 취소하면 이미 시작한 것만 끝난다
+  const got: string[] = []
+  let cancelled = false
+  await runPrefetchQueue(['a', 'b', 'c', 'd'], async (k) => { got.push(k); cancelled = true }, { concurrency: 2, isCancelled: () => cancelled })
+  assert.ok(got.length <= 2, `취소 뒤 시작한 것이 있다: ${got.join(',')}`)
 })

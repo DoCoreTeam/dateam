@@ -116,22 +116,43 @@ export const REVIEW = {
   saving: progress('저장'),
   saveHint: '정산서는 나중에 영수증 목록에서 골라 만들 수 있습니다',
   rowSelect: (name: string) => `${name} 선택`,
+  /** 검토 머리의 지출내역 작성 진행. 정산서는 골라진 줄의 지출내역이 다 있어야 만든다 */
+  progress: (done: number, total: number) => `지출내역 작성 ${done}/${total}`,
+  progressLabel: '지출내역 작성 진행',
+  nextEmpty: '다음 빈 줄 작성',
+  progressDone: '지출내역 모두 작성',
+  createBlocked: (n: number) => `지출내역이 빈 영수증 ${n}건이 있어 정산서를 만들 수 없습니다`,
 } as const
 
 /** 편집 칸의 이름은 EXPENSE_FIELD, 칸 아래 안내는 EXPENSE_EDIT(목록 편집과 같은 말)를 쓴다 */
 export const EDIT_FORM = {
   position: (i: number, n: number) => `${i} / ${n}`,
-  saveNext: '저장 후 다음',
+  saveNext: '저장하고 다음',
   saveLast: '저장하고 닫기',
   cancel: ACTION.cancel,
   shortcutSave: '저장',
   shortcutCancel: ACTION.cancel,
+  /** 사람이 써야 하는 칸과 영수증에서 읽은 칸을 나눠 묶는다 */
+  groupWrite: '작성할 내용',
+  groupScanned: '판독 결과',
+  groupScannedHint: '영수증에서 읽은 값입니다. 다르면 고치세요.',
+  required: '필수',
+  saveEmptyAgain: '비운 채 저장하려면 한 번 더 누르세요.',
 } as const
 
 export const LIGHTBOX = {
   title: '영수증 원본',
   openNew: '새 탭에서 열기',
   failed: '이미지를 불러오지 못했습니다',
+} as const
+
+/** 줄 편집 안에 함께 보이는 영수증 원본. 누르면 원본 창으로 크게 본다 */
+export const PREVIEW = {
+  label: (name: string) => `${name} 영수증 원본`,
+  enlarge: '크게 보기',
+  /** 받는 중. 원본이 없을 때(REVIEW.noImage)와 못 받았을 때(LIGHTBOX.failed)와 다른 상태다 */
+  loading: '원본을 불러오는 중…',
+  enlargeLabel: (name: string) => `${name} 원본 크게 보기`,
 } as const
 
 export const CREATE = {
@@ -200,7 +221,7 @@ export const REVIEW_TABLE = {
   tableLabel: 'OCR 결과',
   thumbOpen: (name: string) => `${name} 원본 보기`,
   edit: (name: string) => `${name} 고치기`,
-  expenseMissing: '지출내역 없음',
+  expenseMissing: '지출내역 필요',
   expenseRequired: '지출내역을 입력해야 정산서를 만들 수 있습니다.',
 } as const
 
