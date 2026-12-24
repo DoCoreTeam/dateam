@@ -1,9 +1,9 @@
 # PLAN newAX: 영수증 판독 모델을 따로 고르기
 플랜 ID: P0194
-플랜 버전: v0.1.0
+플랜 버전: v0.1.1
 상태: 진행중
 지시: ins_0639
-목표 버전: v0.11.120
+목표 버전: v0.11.122
 푸시: 즉시
 작성: 2026-12-24
 시작 커밋: 522a1b8b
@@ -43,9 +43,9 @@
 의존: 없음
 
 ### I02 관리자 설정 AI 탭의 영수증 판독 모델 카드
-상태: 대기
+상태: 통과
 모드: 경량
-범위: apps/web/app/admin/settings/ExpenseOcrModelSettings.tsx (신규), apps/web/app/admin/settings/page.tsx, apps/web/lib/admin/settings-tab.ts, apps/web/lib/terms/expense.ts
+범위: apps/web/app/admin/settings/ExpenseOcrModelSettings.tsx (신규), apps/web/app/admin/settings/page.tsx, apps/web/lib/admin/settings-tab.ts, apps/web/lib/admin/settings-tab.test.ts, apps/web/lib/terms/expense.ts, apps/web/app/admin/settings/ModelSelectField.tsx, apps/web/components/ui/ModelPickerModal.tsx, apps/web/lib/terms/ai-key.ts, apps/web/lib/expense/ocr-model.ts, apps/web/lib/expense/ocr-model.test.ts, apps/web/app/admin/settings/actions.ts
 감사 기준:
 - 카드가 AI 탭에 서고 검색어 「영수증」 「OCR」 「판독」으로 찾힘 (settings-tab 시험 통과)
 - 고를 목록은 저장된 Gemini 키로 받은 모델 목록, 맨 앞에 「공통 모델 따름」, 지금 실제로 쓰이는 모델을 함께 보임
@@ -68,3 +68,4 @@
 
 ## 변경 이력
 - v0.1.0 (2026-12-24) 최초 작성 (ins_0639)
+- v0.1.1 (2026-12-24) 실측에서 기본 select 가 picker-standard 가드와 판독에 못 쓰는 모델 노출로 걸림, 공급자 카드와 같은 ModelSelectField 모달로 바꾸고 acceptModel 거르기와 서버 거절 추가, 공용 모달의 이모지와 하드코딩 문구도 옮김 (I02 범위 확장) (audit:I02)

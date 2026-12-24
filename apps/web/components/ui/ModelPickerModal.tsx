@@ -1,6 +1,6 @@
 'use client'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { X, RefreshCw, Eye, BookOpenText, Brain, CircleCheck, CircleAlert, CircleX, CircleHelp } from 'lucide-react'
+import { X, RefreshCw, Eye, BookOpenText, Brain, CircleCheck, CircleAlert, CircleX, CircleHelp, Lightbulb } from 'lucide-react'
 import { useEscClose } from '@/lib/use-esc-close'
 import type { AiChatProviderId } from '@/types/database'
 import type { ModelCatalogItem } from '@/lib/ai-chat/model-catalog-item'
@@ -37,6 +37,8 @@ interface Props {
    * 읽기만 하는 화면은 남이 채운 목록을 본다 — 못 하는 단추를 그려 두는 것보다 낫다.
    */
   refresh?: (provider: AiChatProviderId, options?: { force?: boolean }) => Promise<{ ok: boolean; error?: string }>
+  /** 목록에 세울 모델만 true. 없으면 다 세운다 (용도가 좁은 칸이 쓸 수 없는 모델을 거른다) */
+  acceptModel?: (modelId: string) => boolean
 }
 
 function formatReleased(d: string | null): string {
@@ -70,7 +72,7 @@ function formatCheckedAt(value: string | null): string {
 
 // 모델 선택 모달(⑤) — DB 카탈로그(능력·출시일)에서 선택 + "모델 새로고침"으로 실 프로바이더 목록 반영.
 // 표준: useEscClose·tape-title·boxShadow(--shadow-modal)·backdrop(--modal-backdrop).
-export default function ModelPickerModal({ providers, currentProvider, currentModel, onSelect, onClose, load, refresh }: Props) {
+export default function ModelPickerModal({ providers, currentProvider, currentModel, onSelect, onClose, load, refresh, acceptModel }: Props) {
   useEscClose(onClose)
   const [tab, setTab] = useState<AiChatProviderId | null>(currentProvider ?? providers[0]?.id ?? null)
   const [items, setItems] = useState<ModelCatalogItem[]>([])
@@ -91,7 +93,10 @@ export default function ModelPickerModal({ providers, currentProvider, currentMo
     return () => { alive = false }
   }, [load])
 
-  const allForTab = useMemo(() => items.filter((i) => i.provider === tab), [items, tab])
+  const allForTab = useMemo(
+    () => items.filter((i) => i.provider === tab && (!acceptModel || acceptModel(i.modelId))),
+    [items, tab, acceptModel],
+  )
   const itemsForTab = useMemo(
     () => allForTab.filter((i) => isSelectableModelAvailability(i.availability)),
     [allForTab],
@@ -366,8 +371,8 @@ export default function ModelPickerModal({ providers, currentProvider, currentMo
                     {m.releasedAt && <span>출시 {formatReleased(m.releasedAt)}</span>}
                   </span>
                   {m.useCase && (
-                    <span style={{ display: 'block', marginTop: 'var(--space-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
-                      💡 {m.useCase}
+                    <span style={{ display: 'flex', alignItems: 'flex-start', gap: 4, marginTop: 'var(--space-1)', fontSize: 'var(--fs-2xs)', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                      <Lightbulb size={11} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} /> {m.useCase}
                     </span>
                   )}
                   <span style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-2)', fontSize: 'var(--fs-2xs)' }}>

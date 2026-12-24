@@ -69,4 +69,6 @@ export const AI_MODEL_FIELD = {
   notChosen: '아직 고르지 않았어요. 눌러서 모델을 고르세요',
   notChosenDefault: '선택하지 않음. 지금은 기본값을 부릅니다',
   needKey: 'API 키를 먼저 저장해주세요',
+  saved: (model: string): string => `모델이 저장되었습니다: ${model}`,
+  saveFailed: '저장 실패',
 } as const

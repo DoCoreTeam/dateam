@@ -25,6 +25,8 @@ import KoraeximSettings from './KoraeximSettings'
 import BrandingSettings from './BrandingSettings'
 import ThemeSettings from './ThemeSettings'
 import TokenAlertSettings from './TokenAlertSettings'
+import ExpenseOcrModelSettings from './ExpenseOcrModelSettings'
+import { EXPENSE_OCR_MODEL_META, pickCommonGeminiModel } from '@/lib/expense/ocr-model'
 import GoogleDriveSettings from './GoogleDriveSettings'
 import DriveConnectedBanner from './DriveConnectedBanner'
 import { getBranding } from '@/lib/branding'
@@ -203,6 +205,13 @@ export default async function AdminSettingsPage({
       />
     ),
     TokenAlertSettings: <TokenAlertSettings currentThreshold={tokenAlertThreshold} />,
+    ExpenseOcrModelSettings: (
+      <ExpenseOcrModelSettings
+        hasKey={Boolean(readProviderKey('gemini', meta))}
+        savedModel={typeof meta[EXPENSE_OCR_MODEL_META] === 'string' && (meta[EXPENSE_OCR_MODEL_META] as string).trim() ? (meta[EXPENSE_OCR_MODEL_META] as string).trim() : null}
+        commonModel={pickCommonGeminiModel(meta)}
+      />
+    ),
     YoutubeSettings: <YoutubeSettings hasKey={Boolean(ytKey)} maskedKey={ytMasked} />,
     GoogleDriveSettings: (
       <GoogleDriveSettings

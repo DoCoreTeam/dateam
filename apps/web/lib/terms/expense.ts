@@ -82,11 +82,7 @@ export const EXPENSE_OCR_BLOCK_REASON: Readonly<Record<string, string>> = {
 /** 관리자 설정 AI 탭의 영수증 판독 모델 카드 */
 export const EXPENSE_OCR_MODEL_TERMS = {
   description: '영수증을 읽을 때 쓸 Gemini 모델을 따로 정합니다. 다른 AI 기능의 모델은 바뀌지 않습니다.',
-  label: '판독 모델',
   followCommon: (model: string): string => `공통 모델 따름 (지금: ${model})`,
-  inUse: (model: string): string => `지금 영수증 판독에 쓰는 모델: ${model}`,
-  loading: '모델 목록을 불러오는 중입니다',
-  listFailed: (why: string): string => `모델 목록을 불러오지 못했습니다 (${why})`,
   needKey: 'Gemini API 키가 없어 모델 목록을 받을 수 없습니다. 위 Gemini 카드에서 키를 먼저 저장해 주세요.',
   note: '비워 두면 공통 Gemini 모델을 따릅니다. 가벼운 모델일수록 판독이 빠릅니다.',
   save: '저장',
@@ -94,4 +90,5 @@ export const EXPENSE_OCR_MODEL_TERMS = {
   saved: '저장했습니다',
   saveFailed: '저장하지 못했습니다',
   invalidName: '모델 이름은 영문, 숫자와 . - _ / : 만 100자까지 쓸 수 있습니다',
+  notOcrModel: '영수증 판독에 쓸 수 없는 모델입니다. 글과 이미지를 읽는 Gemini 모델을 골라 주세요',
 } as const

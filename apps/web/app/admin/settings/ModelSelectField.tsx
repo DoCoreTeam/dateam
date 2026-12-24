@@ -18,6 +18,8 @@ interface Props {
   defaultModel?: string | null
   /** 이 프로바이더의 메인 모델을 META에 저장하는 서버 액션 */
   onSave: (model: string) => Promise<{ ok: boolean; error?: string }>
+  /** 목록에 세울 모델만 true. 없으면 다 세운다 (영수증 판독처럼 용도가 좁은 칸이 거른다) */
+  acceptModel?: (modelId: string) => boolean
 }
 
 /**
@@ -27,7 +29,7 @@ interface Props {
  * 그래서 어떤 모델이 무엇에 쓰는 것인지, 지금 쓸 수 있기는 한지 화면에서 알 수 없었다.
  * AI 채팅이 쓰는 모델 선택 모달과 **같은 부품**을 쓴다 — 능력·컨텍스트·출시일·가용성까지 한 화면에서 본다.
  */
-export default function ModelSelectField({ provider, hasKey, savedModel, defaultModel = null, onSave }: Props) {
+export default function ModelSelectField({ provider, hasKey, savedModel, defaultModel = null, onSave, acceptModel }: Props) {
   const [open, setOpen] = useState(false)
   const [currentModel, setCurrentModel] = useState<string | null>(savedModel)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -39,9 +41,9 @@ export default function ModelSelectField({ provider, hasKey, savedModel, default
       const result = await onSave(model)
       if (result.ok) {
         setCurrentModel(model)
-        setMsg({ ok: true, text: `모델이 저장되었습니다: ${model}` })
+        setMsg({ ok: true, text: AI_MODEL_FIELD.saved(model) })
       } else {
-        setMsg({ ok: false, text: result.error ?? '저장 실패' })
+        setMsg({ ok: false, text: result.error ?? AI_MODEL_FIELD.saveFailed })
       }
     })
   }
@@ -91,6 +93,7 @@ export default function ModelSelectField({ provider, hasKey, savedModel, default
           currentModel={currentModel}
           onSelect={handleSelect}
           onClose={() => setOpen(false)}
+          acceptModel={acceptModel}
           /* 관문은 이 화면이 들고 있다 — 두 서버 액션 모두 관리자만 지난다 */
           load={listModelCatalog}
           refresh={refreshModelCatalog}

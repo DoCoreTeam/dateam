@@ -67,6 +67,7 @@ export function deriveProviderCards(specs: readonly AiProviderSpec[]): AdminSett
 const AI_CARDS: readonly AdminSettingsCardSpec[] = [
   { id: 'AiProviderOrder', component: 'AiProviderOrder', tab: 'ai', title: '기본 공급자와 폴백 순서', keywords: ['우선순위', '폴백', '기본값', '순서'] },
   { id: 'TokenAlertSettings', component: 'TokenAlertSettings', tab: 'ai', title: 'AI 토큰 알림 임계치', keywords: ['사용량', '한도', '알림', '토큰'] },
+  { id: 'ExpenseOcrModelSettings', component: 'ExpenseOcrModelSettings', tab: 'ai', title: '영수증 판독 모델', keywords: ['영수증', 'OCR', '판독', '정산', '속도'] },
 ]
 
 const INTEGRATION_CARDS: readonly AdminSettingsCardSpec[] = [
@@ -82,7 +83,7 @@ const SYSTEM_CARDS: readonly AdminSettingsCardSpec[] = [
   { id: 'DbSettings', component: 'DbSettings', tab: 'system', title: 'DB 연결 (PostgreSQL)', keywords: ['데이터베이스', '마이그레이션', '연결 문자열'] },
 ]
 
-/** 손으로 적는 카드 열하나. 여기 없는 카드를 화면이 그리면 `settings-tab.test.ts` 가 잡는다 */
+/** 손으로 적는 카드 열둘. 여기 없는 카드를 화면이 그리면 `settings-tab.test.ts` 가 잡는다 */
 export const ADMIN_SETTINGS_CARDS_BY_HAND: readonly AdminSettingsCardSpec[] = [
   ...BRANDING_CARDS, ...AI_CARDS, ...INTEGRATION_CARDS, ...SYSTEM_CARDS,
 ]

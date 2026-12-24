@@ -35,7 +35,7 @@ import {
 } from '@/lib/ai/key-store'
 import { getProvider } from '@/lib/ai-chat/registry'
 import { getProviderErrorDetail } from '@/lib/ai-chat/probe-result'
-import { EXPENSE_OCR_MODEL_META, isValidModelName } from '@/lib/expense/ocr-model'
+import { EXPENSE_OCR_MODEL_META, isValidModelName, isOcrCapableModel } from '@/lib/expense/ocr-model'
 import { EXPENSE_OCR_MODEL_TERMS } from '@/lib/terms/expense'
 
 // 회의 녹음 전사 설정 — 키가 아니라 전사 갈래의 값이라 공급자 창구와 따로 둔다
@@ -606,6 +606,7 @@ export async function saveExpenseOcrModel(model: string): Promise<{ ok: boolean;
   if (typeof model !== 'string') return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.invalidName }
   const name = model.trim()
   if (name && !isValidModelName(name)) return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.invalidName }
+  if (name && !isOcrCapableModel(name)) return { ok: false, error: EXPENSE_OCR_MODEL_TERMS.notOcrModel }
 
   const meta = await getMetaValue(client)
   const next = { ...meta }

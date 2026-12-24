@@ -82,9 +82,9 @@ test('★ 공급자 카드는 명세에서 파생한다 — 여섯째를 넣으�
   assert.equal(grown.at(-1)?.tab, 'ai')
 })
 
-test('손으로 적는 카드가 열하나다 — 공급자를 손으로 적기 시작하면 여기서 늘어난다', () => {
-  assert.equal(ADMIN_SETTINGS_CARDS_BY_HAND.length, 11)
-  assert.equal(ADMIN_SETTINGS_CARDS.length, 11 + AI_PROVIDERS.length)
+test('손으로 적는 카드가 열둘이다 — 공급자를 손으로 적기 시작하면 여기서 늘어난다', () => {
+  assert.equal(ADMIN_SETTINGS_CARDS_BY_HAND.length, 12)
+  assert.equal(ADMIN_SETTINGS_CARDS.length, 12 + AI_PROVIDERS.length)
 })
 
 test('★ 목록의 제목이 카드에 실제로 뜨는 제목과 같다 — 보이는 이름으로 찾을 수 있어야 한다', () => {

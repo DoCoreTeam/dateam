@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pickExpenseOcrModel, pickCommonGeminiModel, isValidModelName, EXPENSE_OCR_MODEL_META } from './ocr-model.ts'
+import { pickExpenseOcrModel, pickCommonGeminiModel, isValidModelName, isOcrCapableModel, EXPENSE_OCR_MODEL_META } from './ocr-model.ts'
 import { DEFAULT_GEMINI_MODEL } from '../ai/gemini-model.ts'
 
 test('영수증 판독 모델을 따로 골랐으면 그 모델을 쓴다', () => {
@@ -31,4 +31,19 @@ test('모델 이름은 영숫자와 . - _ / : 만, 1~100자', () => {
   assert.equal(isValidModelName('<script>'), false)
   assert.equal(isValidModelName('모델'), false)
   assert.equal(isValidModelName('gemini\nflash'), false)
+})
+
+test('판독 모델 목록은 JSON 을 받는 gemini 계열만 남긴다', () => {
+  for (const ok of ['gemini-3.6-flash', 'gemini-2.5-pro', 'gemini-flash-lite-latest', 'models/gemini-2.5-flash', DEFAULT_GEMINI_MODEL]) {
+    assert.equal(isOcrCapableModel(ok), true, ok)
+  }
+  for (const no of [
+    'lyria-realtime-exp', 'gemma-3-27b-it', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-image',
+    'gemini-2.0-flash-preview-image-generation', 'imagen-4.0-generate-001', 'gemini-embedding-001', 'text-embedding-004',
+    'gemini-2.0-flash-live-001', 'gemini-live-2.5-flash-preview', 'gemini-2.5-flash-native-audio-preview',
+    'gemini-2.5-computer-use-preview', 'gemini-robotics-er-1.5-preview', 'gemini-transcribe-preview',
+    'antigravity-gemini', 'gemini-antigravity-preview', 'veo-3.0-generate-001', 'aqa', '', '  ',
+  ]) {
+    assert.equal(isOcrCapableModel(no), false, no)
+  }
 })
