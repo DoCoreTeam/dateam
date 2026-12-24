@@ -36,8 +36,9 @@ import {
 import {
   CARD_TYPES, EXPENSE_MSG, ExpenseConflict, ExpenseError, IMAGE_HASH_RE, PERSONAL_CARD,
   RECEIPT_COLS, RECEIPT_WITH_SETTLEMENT, SETTLEMENT_COLS,
-  chunks, num, readExportInput, readPatch, readSettlementInput, settlementOf, toReceiptRow, toSettlementSummary,
-  type CleanReceipt, type ReceiptDbRow, type SettlementDbRow,
+  checkSavedForSettlement, chunks, hashesBySettlement, num, ownerNameOf, readExportInput, readPatch, readSettlementInput,
+  readSettlementRequest, settlementOf, toReceiptRow, toSettlementSummary,
+  type CleanReceipt, type CleanSettlementInput, type ReceiptDbRow, type SettlementDbRow,
 } from './service-shape.ts'
 import type {
   DuplicateReceipt,
@@ -46,6 +47,7 @@ import type {
   ReceiptInput,
   ReceiptPatch,
   ReceiptRow,
+  ReceiptSaveResult,
   ReceiptScanResult,
   SettlementConflict,
   SettlementCreateInput,
@@ -177,6 +179,15 @@ export async function currentUserName(db: ExpenseDb, userId: string): Promise<st
   return name || FALLBACK_USER
 }
 
+/** 정산서 없는 영수증에 붙일 이름. 정산서가 든 행이 있으면 그 이름, 없으면 로그인한 사람의 프로필 이름 */
+async function ownNameFor(db: ExpenseDb, rows: readonly ReceiptDbRow[]): Promise<string> {
+  if (rows.every((r) => r.settlement_id)) return ''
+  const fromSettlement = ownerNameOf(rows)
+  if (fromSettlement) return fromSettlement
+  const { data: { user } } = await db.auth.getUser()
+  return user ? currentUserName(db, user.id) : FALLBACK_USER
+}
+
 async function imageBytes(info: CacheInfo | undefined): Promise<Buffer | null> {
   if (!info?.driveFileId) return null
   const got = await readReceiptImage(info.driveFileId)
@@ -262,7 +273,8 @@ export async function listReceipts(db: ExpenseDb): Promise<ReceiptRow[]> {
       .order('use_date', { ascending: false }).order('id', { ascending: true }).range(from, to),
   )
   const withImage = await hashesWithImage(db, rows.map((r) => r.image_hash ?? ''))
-  return rows.map((r) => toReceiptRow(r, withImage))
+  const ownName = await ownNameFor(db, rows)
+  return rows.map((r) => toReceiptRow(r, withImage, ownName))
 }
 
 async function getReceiptDbRow(db: ExpenseDb, id: string): Promise<ReceiptDbRow> {
@@ -275,7 +287,7 @@ async function getReceiptDbRow(db: ExpenseDb, id: string): Promise<ReceiptDbRow>
 async function receiptRowById(db: ExpenseDb, id: string): Promise<ReceiptRow> {
   const r = await getReceiptDbRow(db, id)
   const withImage = await hashesWithImage(db, r.image_hash ? [r.image_hash] : [])
-  return toReceiptRow(r, withImage)
+  return toReceiptRow(r, withImage, await ownNameFor(db, [r]))
 }
 
 /** 준 칸만 고친다. 날짜 총액 사업자번호가 바뀌면 내용 키를 다시 만든다 (명세 2 PATCH) */
@@ -310,11 +322,13 @@ export async function patchReceipt(db: ExpenseDb, id: string, raw: unknown): Pro
   return receiptRowById(db, id)
 }
 
-/** 영수증 한 장을 지운다. 정산서의 마지막 영수증이면 정산서도 지운다 */
+/** 영수증 한 장을 지운다. 정산서의 마지막 영수증이면 정산서도 지운다, 정산서 없는 영수증은 그 한 장만 */
 export async function deleteReceipt(db: ExpenseDb, id: string): Promise<void> {
   const cur = await getReceiptDbRow(db, id)
   const { error } = await db.from(RECEIPTS).delete().eq('id', id)
   if (error) throw new Error(error.message)
+  // eq('settlement_id', null) 은 아무것도 못 세어 0 이 되고, 그 뒤 정산서 지우기까지 간다. 그 전에 끝낸다
+  if (!cur.settlement_id) return
   const { count, error: countError } = await db
     .from(RECEIPTS).select('id', { count: 'exact', head: true }).eq('settlement_id', cur.settlement_id)
   if (countError) throw new Error(countError.message)
@@ -388,16 +402,14 @@ async function findSameSettlement(db: ExpenseDb, receipts: CleanReceipt[]): Prom
   if (receipts.some((r) => !r.imageHash)) return null
   const hashes = new Set(receipts.map((r) => r.imageHash as string))
   if (hashes.size !== receipts.length) return null
-  const bySettlement = new Map<string, Set<string>>()
+  const found: { settlement_id: string | null; image_hash: string | null }[] = []
   for (const part of chunks([...hashes])) {
     const { data, error } = await db.from(RECEIPTS).select('settlement_id, image_hash').in('image_hash', part)
     if (error) throw new Error(error.message)
-    for (const row of (data ?? []) as { settlement_id: string; image_hash: string }[]) {
-      const set = bySettlement.get(row.settlement_id) ?? new Set<string>()
-      set.add(row.image_hash)
-      bySettlement.set(row.settlement_id, set)
-    }
+    found.push(...((data ?? []) as typeof found))
   }
+  // 정산서 없는 영수증은 「같은 정산서」 후보가 아니다 (null 을 한 정산서처럼 묶지 않는다)
+  const bySettlement = hashesBySettlement(found)
   const candidates = [...bySettlement.entries()].filter(([, set]) => set.size === hashes.size).map(([id]) => id)
   for (const id of candidates) {
     const { count } = await db.from(RECEIPTS).select('id', { count: 'exact', head: true }).eq('settlement_id', id)
@@ -427,63 +439,39 @@ async function insertSettlementRow(
   throw new Error('file_id 충돌이 반복됨')
 }
 
-/** 정산서를 만든다. 파일은 저장하지 않고 받을 때 DB 행으로 다시 만든다 */
-export async function createSettlement(db: ExpenseDb, userId: string, raw: unknown): Promise<SettlementCreateResult> {
-  const input = readSettlementInput(raw)
-  const { receipts } = input
-
-  if (!input.allowDuplicates) {
-    // 통째 중복을 먼저 본다. 영수증 단위 검사가 먼저면 이 경우가 늘 그쪽에 걸려 기존 정산서를 못 알려 준다
-    const same = await findSameSettlement(db, receipts)
-    if (same) {
-      throw new ExpenseConflict({
-        code: 'DUPLICATE_SETTLEMENT', settlementId: same.id, fileId: same.file_id,
-        excelFilename: same.excel_filename, zipFilename: same.zip_filename, error: EXPENSE_MSG.dupSettlement,
-      })
-    }
-    const duplicates = await findDuplicateReceipts(db, receipts)
-    if (duplicates.length > 0) {
-      throw new ExpenseConflict({ code: 'DUPLICATE_RECEIPTS', duplicates, error: EXPENSE_MSG.dupReceipts(duplicates.length) })
-    }
-  }
-
-  let userName: string
+/** 파일 이름에 쓸 로그인한 사람 이름, 쓸 수 없는 글자뿐이면 400 */
+async function settlementUserName(db: ExpenseDb, userId: string): Promise<string> {
   try {
-    userName = sanitizeUserName(await currentUserName(db, userId))
+    return sanitizeUserName(await currentUserName(db, userId))
   } catch (e) {
     throw new ExpenseError(400, e instanceof Error ? e.message : EXPENSE_MSG.internal)
   }
+}
 
-  const cache = await cacheInfo(db, receipts.map((r) => r.imageHash ?? ''))
-  const renamed = generateRenamedFilenames(
-    receipts.map((r) => ({
+/** 영수증 바뀐 이름. 날짜별 번호는 넘긴 묶음 안에서 매긴다 */
+async function renamedFor(
+  db: ExpenseDb,
+  list: { useDate: string; originalFilename: string; imageHash: string | null }[],
+  userName: string,
+): Promise<string[]> {
+  const cache = await cacheInfo(db, list.map((r) => r.imageHash ?? ''))
+  return generateRenamedFilenames(
+    list.map((r) => ({
       useDate: r.useDate,
       originalFilename: r.originalFilename,
       ext: r.imageHash && cache.get(r.imageHash) ? extForMime(cache.get(r.imageHash)?.mimeType ?? '') : 'png',
     })),
     userName,
   )
+}
 
-  const first = receipts[0]
-  // 원본은 요청 card_type 하나로 라벨을 붙여 늘 '개인' 이 됐다 (명세 12-2), 영수증 중 하나라도 법인이면 법인
-  const label = receipts.some((r) => r.cardType === CORP_CARD) ? '법인' : cardLabel(input.cardType)
-  const settlement = await insertSettlementRow(db, {
-    user_id: userId,
-    user_name: userName,
-    // 정산서 카드 구분은 파일명 라벨과 같은 규칙으로 정한다, 첫 영수증만 보면 라벨과 갈린다
-    card_type: label === '법인' ? CORP_CARD : PERSONAL_CARD,
-    card_number: first.cardNumber || input.cardNumber,
-    national_project: first.nationalProject || input.nationalProject || DEFAULT_NATIONAL_PROJECT,
-    expense_detail: first.expenseDetail || input.expenseDetail,
-    attendees: first.attendees || input.attendees,
-    total_receipts: receipts.length,
-  }, userName, label)
-
-  const rows = receipts.map((r, i) => {
+/** 넣을 영수증 행. settlementId 가 null 이면 정산서 없이 저장한다 */
+function receiptInsertRows(userId: string, settlementId: string | null, input: CleanSettlementInput, renamed: string[]) {
+  return input.receipts.map((r, i) => {
     const key = contentKey(r.useDate, r.totalAmount, r.businessNumber)
     return {
       user_id: userId,
-      settlement_id: settlement.id,
+      settlement_id: settlementId,
       original_filename: r.originalFilename,
       renamed_filename: renamed[i],
       use_date: r.useDate,
@@ -504,6 +492,59 @@ export async function createSettlement(db: ExpenseDb, userId: string, raw: unkno
       national_project: r.nationalProject || input.nationalProject || DEFAULT_NATIONAL_PROJECT,
     }
   })
+}
+
+/** 저장된 영수증과 겹치면 409 (정산서가 있든 없든 본다) */
+async function assertNoDuplicateReceipts(db: ExpenseDb, receipts: CleanReceipt[]): Promise<void> {
+  const duplicates = await findDuplicateReceipts(db, receipts)
+  if (duplicates.length > 0) {
+    throw new ExpenseConflict({ code: 'DUPLICATE_RECEIPTS', duplicates, error: EXPENSE_MSG.dupReceipts(duplicates.length) })
+  }
+}
+
+/**
+ * 정산서를 만든다. 파일은 저장하지 않고 받을 때 DB 행으로 다시 만든다
+ * 본문이 receiptIds 면 정산서 없이 저장해 둔 영수증으로 만든다
+ */
+export async function createSettlement(
+  db: ExpenseDb, userId: string, raw: unknown, isUuid: (v: unknown) => boolean,
+): Promise<SettlementCreateResult> {
+  const request = readSettlementRequest(raw, isUuid)
+  if (request.kind === 'saved') return createSettlementFromSaved(db, userId, request.ids)
+  const input = request.input
+  const { receipts } = input
+
+  if (!input.allowDuplicates) {
+    // 통째 중복을 먼저 본다. 영수증 단위 검사가 먼저면 이 경우가 늘 그쪽에 걸려 기존 정산서를 못 알려 준다
+    const same = await findSameSettlement(db, receipts)
+    if (same) {
+      throw new ExpenseConflict({
+        code: 'DUPLICATE_SETTLEMENT', settlementId: same.id, fileId: same.file_id,
+        excelFilename: same.excel_filename, zipFilename: same.zip_filename, error: EXPENSE_MSG.dupSettlement,
+      })
+    }
+    await assertNoDuplicateReceipts(db, receipts)
+  }
+
+  const userName = await settlementUserName(db, userId)
+  const renamed = await renamedFor(db, receipts, userName)
+
+  const first = receipts[0]
+  // 원본은 요청 card_type 하나로 라벨을 붙여 늘 '개인' 이 됐다 (명세 12-2), 영수증 중 하나라도 법인이면 법인
+  const label = receipts.some((r) => r.cardType === CORP_CARD) ? '법인' : cardLabel(input.cardType)
+  const settlement = await insertSettlementRow(db, {
+    user_id: userId,
+    user_name: userName,
+    // 정산서 카드 구분은 파일명 라벨과 같은 규칙으로 정한다, 첫 영수증만 보면 라벨과 갈린다
+    card_type: label === '법인' ? CORP_CARD : PERSONAL_CARD,
+    card_number: first.cardNumber || input.cardNumber,
+    national_project: first.nationalProject || input.nationalProject || DEFAULT_NATIONAL_PROJECT,
+    expense_detail: first.expenseDetail || input.expenseDetail,
+    attendees: first.attendees || input.attendees,
+    total_receipts: receipts.length,
+  }, userName, label)
+
+  const rows = receiptInsertRows(userId, settlement.id, input, renamed)
   const { error } = await db.from(RECEIPTS).insert(rows)
   if (error) {
     // 영수증이 못 들어갔으면 빈 정산서를 남기지 않는다
@@ -518,6 +559,119 @@ export async function createSettlement(db: ExpenseDb, userId: string, raw: unkno
     zipFilename: settlement.zip_filename,
     totalAmount: receipts.reduce((sum, r) => sum + r.totalAmount, 0),
     receiptCount: receipts.length,
+  }
+}
+
+/** 정산서 없이 영수증만 저장한다. 목록에 「정산서 미생성」으로 남고 나중에 골라 정산서를 만든다 */
+export async function saveReceipts(db: ExpenseDb, userId: string, raw: unknown): Promise<ReceiptSaveResult> {
+  const input = readSettlementInput(raw)
+  if (!input.allowDuplicates) await assertNoDuplicateReceipts(db, input.receipts)
+  const userName = await settlementUserName(db, userId)
+  const renamed = await renamedFor(db, input.receipts, userName)
+  const { data, error } = await db.from(RECEIPTS).insert(receiptInsertRows(userId, null, input, renamed)).select('id')
+  if (error) throw new Error(error.message)
+  const ids = ((data ?? []) as { id: string }[]).map((r) => r.id)
+  return {
+    receiptIds: ids,
+    receiptCount: ids.length,
+    totalAmount: input.receipts.reduce((sum, r) => sum + r.totalAmount, 0),
+  }
+}
+
+/** 고른 id 의 본인 영수증 행 (RLS 라 남의 id 는 안 읽힌다) */
+async function receiptDbRows(db: ExpenseDb, ids: string[]): Promise<ReceiptDbRow[]> {
+  const rows: ReceiptDbRow[] = []
+  for (const part of chunks(ids)) {
+    const { data, error } = await db.from(RECEIPTS).select(RECEIPT_COLS).in('id', part)
+    if (error) throw new Error(error.message)
+    rows.push(...((data ?? []) as unknown as ReceiptDbRow[]))
+  }
+  return rows
+}
+
+/**
+ * 붙이다 모자라면 붙인 것을 떼고 빈 정산서를 지운다.
+ * 떼기가 실패하면 정산서를 지우지 않는다, 지우면 cascade 로 영수증까지 사라진다
+ */
+async function undoAttach(db: ExpenseDb, settlementId: string): Promise<boolean> {
+  const { error } = await db.from(RECEIPTS).update({ settlement_id: null }).eq('settlement_id', settlementId)
+  if (error) {
+    console.error('[expense] 붙이기 되돌리기 실패, 정산서를 남김:', settlementId, error.message)
+    // 남은 정산서의 장수를 실제 붙은 수로 맞춘다, 고른 수로 남으면 목록이 거짓을 말한다
+    const { count } = await db.from(RECEIPTS).select('id', { count: 'exact', head: true }).eq('settlement_id', settlementId)
+    await db.from(SETTLEMENTS).update({ total_receipts: count ?? 0 }).eq('id', settlementId)
+    return false
+  }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error: delError } = await db.from(SETTLEMENTS).delete().eq('id', settlementId)
+    if (!delError) return true
+    console.error('[expense] 빈 정산서 지우기 실패:', settlementId, delError.message)
+  }
+  return false
+}
+
+/** 정산서 없는 영수증만 붙인다 (settlement_id is null 조건). 붙은 수를 돌려준다 */
+async function attachUnsettled(db: ExpenseDb, settlementId: string, ids: string[]): Promise<number> {
+  let attached = 0
+  for (const part of chunks(ids)) {
+    const { data, error } = await db.from(RECEIPTS).update({ settlement_id: settlementId })
+      .in('id', part).is('settlement_id', null).select('id')
+    if (error) throw new Error(error.message)
+    attached += (data ?? []).length
+  }
+  return attached
+}
+
+/** 저장해 둔 영수증(정산서 미생성)을 골라 정산서를 만든다. 이름 번호는 이 정산서 안에서 다시 매긴다 */
+async function createSettlementFromSaved(db: ExpenseDb, userId: string, ids: string[]): Promise<SettlementCreateResult> {
+  const rows = await receiptDbRows(db, ids)
+  if (rows.length !== ids.length) throw new ExpenseError(404, EXPENSE_MSG.notFoundReceipt)
+  checkSavedForSettlement(rows)
+
+  const sorted = [...rows].sort((a, b) => cmp(a.use_date, b.use_date) || cmp(a.created_at, b.created_at) || cmp(a.id, b.id))
+  const userName = await settlementUserName(db, userId)
+  const renamed = await renamedFor(
+    db, sorted.map((r) => ({ useDate: r.use_date, originalFilename: r.original_filename, imageHash: r.image_hash })), userName,
+  )
+  const label = sorted.some((r) => (r.card_type ?? '').includes('법인')) ? '법인' : '개인'
+  const first = sorted[0]
+  const settlement = await insertSettlementRow(db, {
+    user_id: userId,
+    user_name: userName,
+    card_type: label === '법인' ? CORP_CARD : PERSONAL_CARD,
+    card_number: first.card_number,
+    national_project: first.national_project || DEFAULT_NATIONAL_PROJECT,
+    expense_detail: first.expense_detail,
+    attendees: first.attendees,
+    total_receipts: sorted.length,
+  }, userName, label)
+
+  let attached: number
+  try {
+    attached = await attachUnsettled(db, settlement.id, ids)
+  } catch (e) {
+    await undoAttach(db, settlement.id)
+    throw e
+  }
+  if (attached !== ids.length) {
+    // 그사이 다른 요청이 먼저 붙였다. 되돌리기까지 실패하면 409 로 덮지 않고 실패를 드러낸다
+    if (!(await undoAttach(db, settlement.id))) throw new ExpenseError(500, EXPENSE_MSG.internal)
+    throw new ExpenseError(409, EXPENSE_MSG.alreadySettled(ids.length - attached))
+  }
+
+  // 이름 번호 다시 매기기는 붙인 뒤에 한다. 실패해도 정산서는 서고 묶음은 예전 이름에 _2 를 붙여 가른다
+  await mapPool(sorted.map((r, i) => ({ id: r.id, name: renamed[i] })), IMAGE_READ_CONCURRENCY, async ({ id, name }) => {
+    const { error } = await db.from(RECEIPTS).update({ renamed_filename: name }).eq('id', id).eq('settlement_id', settlement.id)
+    if (error) console.error('[expense] 이름 다시 매기기 실패:', id, error.message)
+  })
+
+  return {
+    settlementId: settlement.id,
+    fileId: settlement.file_id,
+    excelFilename: settlement.excel_filename,
+    zipFilename: settlement.zip_filename,
+    totalAmount: sorted.reduce((sum, r) => sum + num(r.total_amount), 0),
+    receiptCount: sorted.length,
   }
 }
 
@@ -641,9 +795,10 @@ export async function buildAdHocFiles(db: ExpenseDb, raw: unknown, isUuid: (v: u
   const sorted = [...rows].sort((a, b) =>
     cmp(a.use_date, b.use_date) || cmp(a.renamed_filename ?? '', b.renamed_filename ?? '') || cmp(a.id, b.id))
 
+  // 첫 줄이 정산서 없는 영수증이어도 사용자 이름을 쓴다 (예전에는 첫 줄의 정산서 이름만 봐 「사용자」가 됐다)
   let user: string
   try {
-    user = sanitizeUserName(settlementOf(sorted[0])?.user_name || FALLBACK_USER)
+    user = sanitizeUserName(ownerNameOf(sorted) || (await ownNameFor(db, sorted)) || FALLBACK_USER)
   } catch {
     user = FALLBACK_USER
   }

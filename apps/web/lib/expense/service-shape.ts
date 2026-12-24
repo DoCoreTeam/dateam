@@ -45,19 +45,27 @@ export const EXPENSE_MSG = {
   internal: '처리 중 오류가 났습니다. 잠시 뒤 다시 시도해 주세요.',
   dupReceipts: (n: number) => `중복 영수증 ${n}건이 있습니다.`,
   dupSettlement: '동일한 영수증으로 이미 정산서가 생성되었습니다.',
+  bothSources: '새 영수증과 저장한 영수증 중 하나만 보내 주세요.',
+  alreadySettled: (n: number) => `이미 정산서에 든 영수증 ${n}건이 있습니다. 목록을 새로 읽어 주세요.`,
+  missingExpense: (n: number) => `지출내역이 빈 영수증 ${n}건이 있습니다. 지출내역을 채운 뒤 정산서를 만들어 주세요.`,
 } as const
 
 /** 상태 코드와 사용자에게 보일 말을 함께 든 오류 */
 export class ExpenseError extends Error {
-  constructor(readonly status: number, message: string) {
+  // 시험(node --experimental-strip-types)이 이 파일을 열도록 매개변수 속성 대신 칸을 따로 둔다
+  readonly status: number
+  constructor(status: number, message: string) {
     super(message)
+    this.status = status
   }
 }
 
 /** 409 본문을 그대로 든 오류 */
 export class ExpenseConflict extends Error {
-  constructor(readonly body: SettlementConflict) {
+  readonly body: SettlementConflict
+  constructor(body: SettlementConflict) {
     super(body.error)
+    this.body = body
   }
 }
 
@@ -130,7 +138,8 @@ export interface SettlementDbRow {
 
 export interface ReceiptDbRow {
   id: string
-  settlement_id: string
+  /** null 이면 정산서 없이 저장한 영수증 */
+  settlement_id: string | null
   original_filename: string
   renamed_filename: string
   use_date: string
@@ -163,12 +172,25 @@ export function settlementOf(r: ReceiptDbRow): SettlementDbRow | null {
   return s ?? null
 }
 
-export function toReceiptRow(r: ReceiptDbRow, imageHashes: Set<string>): ReceiptRow {
+/**
+ * 정산서가 든 영수증에서 사용자 이름을 하나 고른다. 모두 미생성이면 null (부르는 쪽이 프로필 이름을 쓴다)
+ * 행이 전부 본인 것(RLS)이라 어느 정산서의 이름이든 같은 사람이다
+ */
+export function ownerNameOf(rows: readonly ReceiptDbRow[]): string | null {
+  for (const r of rows) {
+    const name = settlementOf(r)?.user_name?.trim()
+    if (name) return name
+  }
+  return null
+}
+
+/** ownName: 정산서 없는 영수증에 쓸 사용자 이름 (정산서가 있으면 정산서의 이름이 먼저) */
+export function toReceiptRow(r: ReceiptDbRow, imageHashes: Set<string>, ownName = ''): ReceiptRow {
   const s = settlementOf(r)
   return {
     id: r.id,
-    settlementId: r.settlement_id,
-    userName: s?.user_name ?? '',
+    settlementId: r.settlement_id ?? null,
+    userName: s?.user_name || ownName,
     cardType: r.card_type || s?.card_type || PERSONAL_CARD,
     cardNumber: r.card_number || s?.card_number || '',
     vendorName: r.vendor_name,
@@ -287,6 +309,7 @@ export interface CleanSettlementInput {
 
 export function readSettlementInput(raw: unknown): CleanSettlementInput {
   const o = asObject(raw) as Partial<Record<keyof SettlementCreateInput, unknown>>
+  if (o.receiptIds !== undefined) throw new ExpenseError(400, EXPENSE_MSG.bothSources)
   const cardType = optCardType(o.cardType) ?? PERSONAL_CARD
   if (!Array.isArray(o.receipts) || o.receipts.length === 0) throw new ExpenseError(400, EXPENSE_MSG.noReceipts)
   if (o.receipts.length > MAX_RECEIPTS_PER_SETTLEMENT) throw new ExpenseError(400, EXPENSE_MSG.tooManyReceipts)
@@ -301,6 +324,46 @@ export function readSettlementInput(raw: unknown): CleanSettlementInput {
   }
 }
 
+
+/** 저장한 영수증 id 목록. 비었거나 상한을 넘거나 uuid 가 아니면 400, 겹친 id 는 하나로 */
+export function readReceiptIds(v: unknown, isUuid: (v: unknown) => boolean): string[] {
+  if (!Array.isArray(v) || v.length === 0) throw new ExpenseError(400, EXPENSE_MSG.noSelection)
+  if (v.length > MAX_RECEIPTS_PER_SETTLEMENT) throw new ExpenseError(400, EXPENSE_MSG.tooManyReceipts)
+  if (!v.every((id) => isUuid(id))) throw new ExpenseError(400, EXPENSE_MSG.badId)
+  return [...new Set(v as string[])]
+}
+
+/** 정산서 만들기 본문: 새 영수증(receipts) 또는 저장한 영수증(receiptIds), 둘 다 주면 400 */
+export type SettlementRequest =
+  | { kind: 'receipts'; input: CleanSettlementInput }
+  | { kind: 'saved'; ids: string[] }
+
+export function readSettlementRequest(raw: unknown, isUuid: (v: unknown) => boolean): SettlementRequest {
+  const o = asObject(raw) as Partial<Record<keyof SettlementCreateInput, unknown>>
+  if (o.receiptIds === undefined) return { kind: 'receipts', input: readSettlementInput(o) }
+  if (o.receipts !== undefined) throw new ExpenseError(400, EXPENSE_MSG.bothSources)
+  return { kind: 'saved', ids: readReceiptIds(o.receiptIds, isUuid) }
+}
+
+/** 저장한 영수증으로 정산서를 만들기 전 검사: 이미 정산서에 들었으면 409, 지출내역이 비었으면 400 (올리기와 같은 규칙) */
+export function checkSavedForSettlement(rows: readonly Pick<ReceiptDbRow, 'settlement_id' | 'expense_detail'>[]): void {
+  const settled = rows.filter((r) => r.settlement_id).length
+  if (settled > 0) throw new ExpenseError(409, EXPENSE_MSG.alreadySettled(settled))
+  const missing = rows.filter((r) => !(r.expense_detail ?? '').trim()).length
+  if (missing > 0) throw new ExpenseError(400, EXPENSE_MSG.missingExpense(missing))
+}
+
+/** 이미지 해시를 정산서별로 모은다. 정산서 없는 영수증은 같은 묶음 판정에서 뺀다 */
+export function hashesBySettlement(rows: readonly { settlement_id: string | null; image_hash: string | null }[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>()
+  for (const row of rows) {
+    if (!row.settlement_id || !row.image_hash) continue
+    const set = out.get(row.settlement_id) ?? new Set<string>()
+    set.add(row.image_hash)
+    out.set(row.settlement_id, set)
+  }
+  return out
+}
 
 export function readExportInput(raw: unknown, isUuid: (v: unknown) => boolean): { ids: string[]; format: 'excel' | 'zip' } {
   const o = asObject(raw) as Partial<Record<keyof ReceiptExportInput, unknown>>

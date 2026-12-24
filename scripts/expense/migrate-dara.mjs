@@ -113,8 +113,11 @@ async function main() {
       if (doneR.has(r.id)) continue
       const s = sessById.get(r.session_id) || {}
       const ocr = ocrByHash.get(r.image_hash) || {}
+      // 337 뒤로 settlement_id 가 비어도 들어간다, 짝 없는 영수증이 정산서 미생성으로 조용히 섞이지 않게 멈춘다
+      const sid = sidMap.get(r.session_id)
+      if (!sid) throw new Error('정산서 짝이 없는 영수증: ' + r.id)
       rows.push({
-        user_id: userId, settlement_id: sidMap.get(r.session_id), original_filename: r.original_filename || '',
+        user_id: userId, settlement_id: sid, original_filename: r.original_filename || '',
         renamed_filename: r.renamed_filename || '', use_date: r.use_date || '', vendor_name: r.vendor_name || '',
         business_number: r.business_number || '', total_amount: num(r.total_amount), vat: num(r.vat),
         service_charge: num(r.service_charge), vat_calculated: !!r.vat_calculated, card_type: r.card_type || s.card_type || '개인카드',

@@ -1,6 +1,6 @@
 # PLAN newAX: 정산서 없이 영수증 저장과 미생성 표시
 플랜 ID: P0195
-플랜 버전: v0.1.0
+플랜 버전: v0.1.1
 상태: 진행중
 지시: ins_0640
 목표 버전: v0.11.121
@@ -42,9 +42,9 @@
 의존: 없음
 
 ### I02 서버: 정산서 없이 저장, 저장한 영수증으로 정산서 만들기, null 처리
-상태: 대기
+상태: 통과
 모드: 중량
-범위: apps/web/lib/expense/service.ts, apps/web/lib/expense/service-shape.ts, apps/web/lib/expense/types.ts, apps/web/app/api/expense/receipts/route.ts, apps/web/lib/expense/service-shape.test.ts (신규), apps/web/components/expense/receipts/receipts-access.test.ts, apps/web/package.json
+범위: apps/web/lib/expense/service.ts, apps/web/lib/expense/service-shape.ts, apps/web/lib/expense/types.ts, apps/web/app/api/expense/receipts/route.ts, apps/web/app/api/expense/settlements/route.ts, apps/web/lib/expense/service-shape.test.ts (신규), apps/web/components/expense/receipts/receipts-access.test.ts, apps/web/package.json, apps/web/lib/actions/defs/work.ts, apps/web/lib/actions/generated/, docs/cli/02-기능대응표.md, scripts/expense/migrate-dara.mjs
 감사 기준:
 - 보안: 새 POST /api/expense/receipts 가 getUser 401, canOpen 403, canWrite 403 순서, receipts-access 시험의 쓰기 창구 목록에 들어가고 그 줄을 빼면 실패 (S6)
 - receiptIds 와 receipts 를 함께 주면 400, uuid 아니면 400, 이미 정산서에 든 영수증이면 409, 붙이기는 settlement_id is null 조건으로 하고 모자라면 되돌림
@@ -87,3 +87,4 @@
 
 ## 변경 이력
 - v0.1.0 (2026-12-24) 최초 작성 (ins_0640)
+- v0.1.1 (2026-12-24) I02 범위에 CLI 정의와 생성물(새 창구가 정의 없이 밀리면 cli-parity 가 깨짐), settlements 창구, 이관 스크립트의 짝 없는 영수증 멈춤(리뷰 MEDIUM) 추가 (audit:I02)

@@ -48,8 +48,24 @@ export interface ReceiptInput {
   nationalProject?: string
 }
 
-/** POST /api/expense/settlements 의 본문 */
+/**
+ * POST /api/expense/settlements 의 본문. 둘 중 하나만 준다
+ *   receipts: 검토한 영수증으로 새로 만든다
+ *   receiptIds: 정산서 없이 저장해 둔 영수증(settlementId 가 null)을 골라 만든다
+ */
 export interface SettlementCreateInput {
+  cardType?: CardType
+  cardNumber?: string
+  nationalProject?: string
+  expenseDetail?: string
+  attendees?: string
+  receipts?: ReceiptInput[]
+  receiptIds?: string[]
+  allowDuplicates?: boolean
+}
+
+/** POST /api/expense/receipts 의 본문, 정산서 없이 영수증만 저장한다 */
+export interface ReceiptSaveInput {
   cardType?: CardType
   cardNumber?: string
   nationalProject?: string
@@ -57,6 +73,12 @@ export interface SettlementCreateInput {
   attendees?: string
   receipts: ReceiptInput[]
   allowDuplicates?: boolean
+}
+
+export interface ReceiptSaveResult {
+  receiptIds: string[]
+  receiptCount: number
+  totalAmount: number
 }
 
 export interface SettlementCreateResult {
@@ -102,7 +124,8 @@ export interface SettlementSummary {
 /** GET /api/expense/receipts 목록 한 줄 */
 export interface ReceiptRow {
   id: string
-  settlementId: string
+  /** 든 정산서, null 이면 정산서 미생성 (영수증만 저장) */
+  settlementId: string | null
   userName: string
   cardType: string
   cardNumber: string
