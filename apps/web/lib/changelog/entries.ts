@@ -36,6 +36,15 @@ export interface ChangelogNote {
 export const CHANGELOG: ChangelogNote[
 ] = [
   {
+    version: '0.11.119',
+    date: '2026-12-24',
+    title: '영수증 정산에서 받을 수 없는 파일 단추는 미리 꺼 두고 이유를 알려 드려요',
+    items: [
+      { kind: 'fix', emoji: '🔒', headline: '파일로 받을 권한이 없으면 받기 단추가 꺼져 있어요', detail: '영수증 목록과 정산 현황의 엑셀, ZIP 받기 단추가 누르기 전에 꺼져 있고, 마우스를 올리면 이유가 보여요. 눌렀다가 막히는 일이 없어요.' },
+      { kind: 'fix', emoji: '📭', headline: '보기 권한만 있으면 빈 정산 현황에 올리기 안내가 안 나와요', detail: '올릴 수 없는 분에게 올리기 링크를 보여 드리지 않아요.' },
+    ],
+  },
+  {
     version: '0.11.118',
     date: '2026-12-23',
     title: '영수증 정산이 더 많은 파일을 받고, 화면이 더 잘 읽히고 덜 멈춰요',
