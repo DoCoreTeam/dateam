@@ -4,7 +4,9 @@
  * 쓰기는 전부 /api/expense/* 를 거친다. 브라우저에서 DB 에 직접 쓰지 않는다(cli-parity).
  * 실패는 던지지 않고 값으로 돌려준다. 한 장이 실패해도 나머지 처리는 이어져야 한다.
  */
-import type { ReceiptScanResult, SettlementCreateInput, SettlementCreateResult, SettlementConflict } from '@/lib/expense/types'
+import type {
+  ReceiptSaveInput, ReceiptSaveResult, ReceiptScanResult, SettlementCreateInput, SettlementCreateResult, SettlementConflict,
+} from '@/lib/expense/types'
 import { UPLOAD_LIMIT } from '@/lib/terms/expense-upload'
 import {
   describeScanError, budgetDenialOf, nextBudgetHold, filenameFromDisposition, scanEndpoint, fitWithin, fitWidth, jpgName, uploadPlan, pdfPageScale, stackedSize,
@@ -229,6 +231,27 @@ export async function createSettlement(input: SettlementCreateInput): Promise<Cr
     if (res.status === 409) return { kind: 'conflict', conflict: (await res.json()) as SettlementConflict }
     if (!res.ok) return { kind: 'failed', error: await serverError(res) }
     return { kind: 'created', result: (await res.json()) as SettlementCreateResult }
+  } catch {
+    return { kind: 'failed', error: null }
+  }
+}
+
+export type SaveOutcome =
+  | { kind: 'saved'; result: ReceiptSaveResult }
+  | { kind: 'conflict'; conflict: SettlementConflict }
+  | { kind: 'failed'; error: string | null }
+
+/** 정산서 없이 영수증만 저장한다. 본문은 정산서 만들기와 같고, 중복이면 409 DUPLICATE_RECEIPTS */
+export async function saveReceipts(input: ReceiptSaveInput): Promise<SaveOutcome> {
+  try {
+    const res = await fetch('/api/expense/receipts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    if (res.status === 409) return { kind: 'conflict', conflict: (await res.json()) as SettlementConflict }
+    if (!res.ok) return { kind: 'failed', error: await serverError(res) }
+    return { kind: 'saved', result: (await res.json()) as ReceiptSaveResult }
   } catch {
     return { kind: 'failed', error: null }
   }

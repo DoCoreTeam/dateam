@@ -80,9 +80,9 @@ export default function UploadClient({ canWrite }: UploadClientProps) {
       {flow.conflicts && flow.conflicts.length > 0 && (
         <DuplicateConflictModal
           duplicates={flow.conflicts}
-          busy={flow.creating}
+          busy={flow.busy}
           onCancel={() => flow.setConflicts(null)}
-          onCreateAnyway={() => void flow.create(true)}
+          onCreateAnyway={flow.proceedAnyway}
           onExclude={flow.excludeAndCreate}
         />
       )}

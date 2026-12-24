@@ -1,6 +1,6 @@
 'use client'
 
-// 정산서를 만들 때 서버가 409 DUPLICATE_RECEIPTS 로 돌려준 중복 목록. 취소, 그대로 생성, 중복 제외 셋 중 고른다
+// 정산서를 만들거나 정산서 없이 저장할 때 서버가 409 DUPLICATE_RECEIPTS 로 돌려준 중복 목록. 취소, 그대로 진행, 중복 제외 셋 중 고른다
 import NbModal from '@/components/ui/nb/NbModal'
 import NbButton from '@/components/ui/nb/NbButton'
 import type { DuplicateReceipt } from '@/lib/expense/types'

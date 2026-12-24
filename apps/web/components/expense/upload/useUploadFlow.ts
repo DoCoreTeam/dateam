@@ -10,18 +10,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DuplicateReceipt } from '@/lib/expense/types'
 import { createClient } from '@/lib/supabase/client'
 import { EXPENSE_NO_NATIONAL_PROJECT } from '@/lib/terms/expense'
-import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR, RESCAN } from '@/lib/terms/expense-upload'
+import { SCAN_ERROR, REVIEW, CREATE, DRAFT, UPLOAD_BAR, RESCAN, SAVE } from '@/lib/terms/expense-upload'
 import {
   SCAN_CONCURRENCY, DRAFT_KEY, runPool, itemFromScan, failedItem, markDuplicates, mergeAdded, replaceRetried,
   missingExpenseCount, buildSettlementInput, deselectFiles, conflictClientIds, parseDraft, serializeDraft, selectedItems,
   draftKeyFor, fileKey, rescanSource, applyRescan, createScanHold, retimeWaiting,
   type ScanItem, type ProgressItem,
 } from './upload-logic'
-import { scanFile, scanFileWithHold, createSettlement } from './api-client'
+import { scanFile, scanFileWithHold, createSettlement, saveReceipts } from './api-client'
 import type { ToastKind } from './UploadToast'
 
 export type Step = 'upload' | 'processing' | 'review' | 'done'
-export interface DoneInfo { settlementId: string; excelFilename: string; zipFilename: string }
+/** 완료 단계: 정산서를 만들었거나(받기 단추) 정산서 없이 저장했다(목록으로 가는 길) */
+export type DoneInfo =
+  | { kind: 'settlement'; settlementId: string; excelFilename: string; zipFilename: string }
+  | { kind: 'saved'; receiptCount: number; totalAmount: number }
+/** 중복 안내 창에서 「그대로 진행」 「중복 제외」가 다시 부를 동작 */
+export type ConflictAction = 'create' | 'save'
 
 interface BatchState { progress: ProgressItem[]; done: number }
 const EMPTY_BATCH: BatchState = { progress: [], done: 0 }
@@ -67,7 +72,9 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
   const [showAdd, setShowAdd] = useState(false)
   const [isRetrying, setIsRetrying] = useState(false)
   const [conflicts, setConflicts] = useState<DuplicateReceipt[] | null>(null)
+  const [conflictAction, setConflictAction] = useState<ConflictAction>('create')
   const [creating, setCreating] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [done, setDone] = useState<DoneInfo | null>(null)
   // 다시 읽는 줄과 그 줄의 실패 사유. 실패해도 줄은 실패 배너로 옮기지 않고 있던 값을 남긴다
   const [rescanning, setRescanning] = useState<ReadonlySet<string>>(() => new Set())
@@ -187,7 +194,7 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     setCreating(false)
     if (out.kind === 'created') {
       const r = out.result
-      setDone({ settlementId: r.settlementId, excelFilename: r.excelFilename, zipFilename: r.zipFilename })
+      setDone({ kind: 'settlement', settlementId: r.settlementId, excelFilename: r.excelFilename, zipFilename: r.zipFilename })
       clearDraft()
       show('success', CREATE.success)
       setStep('done')
@@ -195,9 +202,9 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     }
     if (out.kind === 'conflict') {
       const c = out.conflict
-      if (c.code === 'DUPLICATE_RECEIPTS' && c.duplicates.length > 0) { setConflicts(c.duplicates); return }
+      if (c.code === 'DUPLICATE_RECEIPTS' && c.duplicates.length > 0) { setConflictAction('create'); setConflicts(c.duplicates); return }
       if (c.code === 'DUPLICATE_SETTLEMENT') {
-        setDone({ settlementId: c.settlementId, excelFilename: c.excelFilename, zipFilename: c.zipFilename })
+        setDone({ kind: 'settlement', settlementId: c.settlementId, excelFilename: c.excelFilename, zipFilename: c.zipFilename })
         clearDraft()
         show('error', CREATE.existing)
         setStep('done')
@@ -207,14 +214,42 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     show('error', out.kind === 'failed' && out.error ? out.error : CREATE.failed)
   }, [items, show, clearDraft])
 
-  /** 중복으로 지목된 영수증의 선택을 풀고 바로 다시 만든다 */
+  /** 정산서 없이 영수증만 저장한다. 지출내역은 비어도 된다, 정산서를 만들 때 목록에서 채운다 */
+  const save = useCallback(async (allowDuplicates = false, override?: ScanItem[]) => {
+    const working = override ?? items
+    if (selectedItems(working).length === 0) { show('error', CREATE.noneSelected); return }
+    setConflicts(null)
+    setSaving(true)
+    const out = await saveReceipts(buildSettlementInput(working, allowDuplicates, EXPENSE_NO_NATIONAL_PROJECT))
+    setSaving(false)
+    if (out.kind === 'saved') {
+      setDone({ kind: 'saved', receiptCount: out.result.receiptCount, totalAmount: out.result.totalAmount })
+      clearDraft()
+      show('success', SAVE.success)
+      setStep('done')
+      return
+    }
+    if (out.kind === 'conflict' && out.conflict.code === 'DUPLICATE_RECEIPTS' && out.conflict.duplicates.length > 0) {
+      setConflictAction('save')
+      setConflicts(out.conflict.duplicates)
+      return
+    }
+    show('error', out.kind === 'failed' && out.error ? out.error : SAVE.failed)
+  }, [items, show, clearDraft])
+
+  /** 중복 안내 창의 「그대로 진행」: 원래 누른 동작(만들기 또는 저장)을 중복 허용으로 다시 부른다 */
+  const proceedAnyway = useCallback(() => {
+    void (conflictAction === 'save' ? save(true) : create(true))
+  }, [conflictAction, save, create])
+
+  /** 중복으로 지목된 영수증의 선택을 풀고 원래 누른 동작을 바로 다시 부른다 */
   const excludeAndCreate = useCallback(() => {
     const next = deselectFiles(items, conflictClientIds(items, conflicts ?? []))
     setItems(next)
     setConflicts(null)
     if (selectedItems(next).length === 0) { show('error', CREATE.noneLeftAfterExclude); return }
-    void create(false, next)
-  }, [items, conflicts, create, show])
+    void (conflictAction === 'save' ? save(false, next) : create(false, next))
+  }, [items, conflicts, conflictAction, save, create, show])
 
   const reset = useCallback(() => {
     clearDraft()
@@ -235,7 +270,9 @@ export function useUploadFlow(show: (kind: ToastKind, message: string) => void) 
     addFiles, setAddFiles, addBatch, isAdding, showAdd, setShowAdd, runAdd,
     isRetrying, canRetry: retrySources.length > 0, retryFailed,
     rescan: { canRun: canRescan, running: rescanning, errors: rescanErrors, run: rescanRow },
-    conflicts, setConflicts, creating, create, excludeAndCreate, done, reset,
+    conflicts, setConflicts, creating, create, saving, save, proceedAnyway, excludeAndCreate, done, reset,
+    /** 만들기나 저장이 도는 중, 아래 바의 단추를 함께 끈다 */
+    busy: creating || saving,
   }
 }
 

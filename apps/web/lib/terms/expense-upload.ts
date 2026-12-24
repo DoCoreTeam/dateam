@@ -86,7 +86,7 @@ export const REVIEW = {
   summaryService: (svc: string) => ` + 봉사료 ${svc}`,
   dupBanner: (n: number) => `중복 영수증 ${n}건을 자동으로 제외했습니다`,
   dupInclude: '그래도 포함',
-  dupSaved: (file: string) => `${file}: 이미 정산 내역에 있습니다`,
+  dupSaved: (file: string) => `${file}: 이미 저장된 영수증입니다`,
   dupSame: (file: string, dup: string) => `${file}: ${dup}와(과) 동일`,
   dupMore: (k: number) => `외 ${k}건`,
   failBanner: (n: number) => `처리 실패 ${n}건`,
@@ -111,6 +111,10 @@ export const REVIEW = {
   back: '이전으로',
   create: (n: number) => `정산서 생성 (${n}건)`,
   creating: progress('정산서 생성'),
+  /** 정산서를 만들지 않고 영수증만 저장한다, 목록에 「정산서 미생성」으로 남는다 */
+  save: (n: number) => `정산서 없이 저장 (${n}건)`,
+  saving: progress('저장'),
+  saveHint: '정산서는 나중에 영수증 목록에서 골라 만들 수 있습니다',
   rowSelect: (name: string) => `${name} 선택`,
 } as const
 
@@ -136,18 +140,31 @@ export const CREATE = {
   existing: '동일한 영수증으로 이미 생성된 정산서가 있습니다. 기존 파일을 받을 수 있습니다.',
   failed: '정산서 생성 중 오류가 발생했습니다.',
   noneSelected: '정산할 영수증을 하나 이상 골라 주세요.',
-  noneLeftAfterExclude: '중복을 빼면 남는 영수증이 없습니다. 그대로 생성하거나 영수증을 다시 골라 주세요.',
+  noneLeftAfterExclude: '중복을 빼면 남는 영수증이 없습니다. 그대로 진행하거나 영수증을 다시 골라 주세요.',
 } as const
 
 export const DUP_MODAL = {
   title: (n: number) => `중복 영수증 ${n}건`,
   subtitle: '같은 영수증이 두 번 정산될 수 있습니다',
-  saved: '이미 정산 내역에 있습니다',
+  saved: '이미 저장된 영수증입니다',
   same: (dup: string) => `${dup}와(과) 동일`,
   byContent: '(사용일시, 금액 일치)',
   cancel: ACTION.cancel,
-  createAnyway: '그대로 생성',
+  createAnyway: '그대로 진행',
   exclude: '중복 제외',
+} as const
+
+export const SAVE = {
+  success: '영수증을 저장했습니다.',
+  failed: '영수증을 저장하지 못했습니다.',
+} as const
+
+/** 정산서 없이 저장한 뒤의 완료 단계 */
+export const DONE_SAVED = {
+  title: '영수증을 저장했습니다',
+  desc: (n: number, won: string) => `영수증 ${n}건, 합계 ${won}을 정산서 없이 저장했습니다. 영수증 목록에서 골라 정산서를 만들 수 있습니다.`,
+  toList: '영수증 목록에서 보기',
+  newStart: '새로 올리기',
 } as const
 
 export const DONE = {

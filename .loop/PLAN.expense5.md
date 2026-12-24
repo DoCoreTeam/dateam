@@ -1,6 +1,6 @@
 # PLAN newAX: 정산서 없이 영수증 저장과 미생성 표시
 플랜 ID: P0195
-플랜 버전: v0.1.1
+플랜 버전: v0.1.2
 상태: 진행중
 지시: ins_0640
 목표 버전: v0.11.121
@@ -53,9 +53,9 @@
 의존: I01
 
 ### I03 올리기 화면의 정산서 없이 저장
-상태: 대기
+상태: 통과
 모드: 경량
-범위: apps/web/components/expense/upload/ReviewStep.tsx, apps/web/components/expense/upload/useUploadFlow.ts, apps/web/components/expense/upload/api-client.ts, apps/web/components/expense/upload/upload-logic.ts, apps/web/components/expense/upload/UploadDoneStep.tsx, apps/web/components/expense/upload/upload-logic.test.ts, apps/web/lib/terms/expense-upload.ts
+범위: apps/web/components/expense/upload/ReviewStep.tsx, apps/web/components/expense/upload/useUploadFlow.ts, apps/web/components/expense/upload/api-client.ts, apps/web/components/expense/upload/upload-logic.ts, apps/web/components/expense/upload/UploadDoneStep.tsx, apps/web/components/expense/upload/upload-logic.test.ts, apps/web/components/expense/upload/UploadClient.tsx, apps/web/components/expense/upload/DuplicateConflictModal.tsx, apps/web/lib/terms/expense-upload.ts
 감사 기준:
 - 검토 단계에 「정산서 없이 저장 (n건)」 단추, 쓰기 권한 없으면 꺼짐, 중복이면 기존 중복 안내 창, 저장 뒤 초안을 지우고 목록으로 가는 길
 - 저장된 중복 판정이 정산서 있는 것과 없는 것 둘 다 잡음 (upload-logic 시험)
@@ -65,7 +65,7 @@
 ### I04 영수증 목록의 미생성 표시, 거르기, 골라서 정산서 만들기
 상태: 대기
 모드: 경량
-범위: apps/web/components/expense/receipts/receipt-filter.ts, apps/web/components/expense/receipts/receipt-filter.test.ts, apps/web/components/expense/receipts/ReceiptsClient.tsx, apps/web/components/expense/receipts/receipt-columns.tsx, apps/web/components/expense/receipts/api.ts, apps/web/lib/terms/expense-list.ts
+범위: apps/web/components/expense/receipts/receipt-filter.ts, apps/web/components/expense/receipts/receipt-filter.test.ts, apps/web/components/expense/receipts/ReceiptsClient.tsx, apps/web/components/expense/receipts/receipt-columns.tsx, apps/web/components/expense/receipts/api.ts, apps/web/components/expense/receipts/receipts.module.css, apps/web/components/expense/receipts/receipts-access.test.ts, apps/web/lib/terms/expense-list.ts
 감사 기준:
 - 「정산서 미생성」 알약, 정산서 전체 생성됨 미생성 거르기와 개수 (receipt-filter 시험)
 - 「골라서 정산서 만들기」는 쓰기 권한이 있고 고른 줄이 전부 미생성이며 지출내역이 다 있을 때만 켜짐, 아니면 이유, 확인창은 건수와 합계, receipts-access 시험에 단정
@@ -88,3 +88,4 @@
 ## 변경 이력
 - v0.1.0 (2026-12-24) 최초 작성 (ins_0640)
 - v0.1.1 (2026-12-24) I02 범위에 CLI 정의와 생성물(새 창구가 정의 없이 밀리면 cli-parity 가 깨짐), settlements 창구, 이관 스크립트의 짝 없는 영수증 멈춤(리뷰 MEDIUM) 추가 (audit:I02)
+- v0.1.2 (2026-12-24) I03 범위에 UploadClient(중복 창의 그대로 진행 배선), DuplicateConflictModal(주석), I04 범위에 receipts.module.css, receipts-access.test.ts 추가 (audit:I03)

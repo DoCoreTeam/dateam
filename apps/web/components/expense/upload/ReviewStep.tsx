@@ -2,7 +2,7 @@
 
 // OCR 검토 단계 (spec 9.2): 요약 바, 파일 추가 패널, 중복과 실패 배너, 검토 표, 아래 고정 바
 import { useState } from 'react'
-import { ArrowLeft, FilePlus2, FileSpreadsheet, Loader2, RotateCcw, X } from 'lucide-react'
+import { ArrowLeft, FilePlus2, FileSpreadsheet, Loader2, RotateCcw, Save, X } from 'lucide-react'
 import NbButton from '@/components/ui/nb/NbButton'
 import EmptyState from '@/components/ui/EmptyState'
 import { useAskDialog } from '@/components/ui/useAskDialog'
@@ -91,13 +91,17 @@ export default function ReviewStep({ flow }: { flow: UploadFlowState }) {
       </div>
 
       <div className={styles.stickyBar}>
-        <NbButton variant="ghost" type="button" disabled={flow.creating} onClick={() => void reset()}>
+        <NbButton variant="ghost" type="button" disabled={flow.busy} onClick={() => void reset()}>
           <RotateCcw size={14} aria-hidden /> {REVIEW.reset}
         </NbButton>
-        <NbButton variant="secondary" type="button" disabled={flow.creating} onClick={() => flow.setStep('upload')}>
+        <NbButton variant="secondary" type="button" disabled={flow.busy} onClick={() => flow.setStep('upload')}>
           <ArrowLeft size={14} aria-hidden /> {REVIEW.back}
         </NbButton>
-        <NbButton type="button" disabled={flow.creating || totals.count === 0} onClick={() => void flow.create()}>
+        <NbButton variant="secondary" type="button" disabled={flow.busy || totals.count === 0} title={REVIEW.saveHint} onClick={() => void flow.save()}>
+          {flow.saving ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <Save size={14} aria-hidden />}
+          {' '}{flow.saving ? REVIEW.saving : REVIEW.save(totals.count)}
+        </NbButton>
+        <NbButton type="button" disabled={flow.busy || totals.count === 0} onClick={() => void flow.create()}>
           {flow.creating ? <Loader2 size={14} className={styles.spin} aria-hidden /> : <FileSpreadsheet size={14} aria-hidden />}
           {' '}{flow.creating ? REVIEW.creating : REVIEW.create(totals.count)}
         </NbButton>

@@ -5,7 +5,7 @@
  * 컴포넌트 안의 식은 실브라우저 말고 검증할 수단이 없어서, 고를 것(중복 표시, 합계, 보낼 본문,
  * 초안 보존 기간, 동시 처리)은 여기서 정하고 upload-logic.test.ts 가 잰다.
  */
-import type { ReceiptScanResult, ReceiptInput, SettlementCreateInput } from '../../../lib/expense/types.ts'
+import type { ReceiptScanResult, ReceiptInput, ReceiptSaveInput } from '../../../lib/expense/types.ts'
 import { contentKey, type CardType } from '../../../lib/expense/rules.ts'
 import { UPLOAD_ZONE, UPLOAD_LIMIT, SCAN_ERROR, WEEKDAY_SHORT, wonText } from '../../../lib/terms/expense-upload.ts'
 import { fmtNumOr } from '../../../lib/ui/number-format.ts'
@@ -58,7 +58,11 @@ export const DRAFT_KEY = 'expense_ocr_draft'
 export const DRAFT_MAX_AGE_MS = 24 * 60 * 60 * 1000
 
 const PERSONAL: CardType = '개인카드'
-const SAVED_DUPLICATE = '저장된 정산 내역'
+/**
+ * 서버가 이미 저장된 영수증과 같다고 알릴 때 duplicateOf 에 싣는 표지 (lib/expense/service.ts 와 같은 값)
+ * 정산서에 든 영수증이든 정산서 없이 저장한 영수증이든 같은 표지가 온다
+ */
+export const SAVED_DUPLICATE = '저장된 정산 내역'
 
 /** 검토 표의 한 줄. 실패한 줄은 error 가 있고 표 대신 실패 배너에 선다 */
 export interface ScanItem {
@@ -337,10 +341,10 @@ export function missingExpenseCount(items: readonly ScanItem[]): number {
 }
 
 /**
- * 보낼 본문. 줄 값이 먼저이고 비면 공통값이다.
+ * 보낼 본문 (정산서 만들기와 정산서 없이 저장이 같은 꼴). 줄 값이 먼저이고 비면 공통값이다.
  * 공통 카드 구분은 첫 줄의 것을 쓴다. DARA 는 늘 개인카드를 보내 법인 정산서 파일명이 「개인」이 됐다.
  */
-export function buildSettlementInput(items: readonly ScanItem[], allowDuplicates: boolean, nationalDefault: string): SettlementCreateInput {
+export function buildSettlementInput(items: readonly ScanItem[], allowDuplicates: boolean, nationalDefault: string): ReceiptSaveInput {
   const sel = selectedItems(items)
   const cardType: CardType = sel[0]?.cardType ?? PERSONAL
   const receipts: ReceiptInput[] = sel.map((r) => ({

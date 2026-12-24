@@ -14,6 +14,7 @@ import {
   scanEndpoint, ocrFieldsChanged, markEdited, needsRescanConfirm, rescanSource, applyRescan,
   budgetDenialOf, budgetHoldUntil, nextBudgetHold, waitSecondsLeft, createScanHold, retimeWaiting,
   BUDGET_WAIT_MARGIN_MS, BUDGET_WAIT_MAX_MS, BUDGET_MAX_WAITS, type ScanClock, type ProgressItem,
+  isSavedDuplicate, SAVED_DUPLICATE,
 } from './upload-logic.ts'
 import { UPLOAD_LIMIT, UPLOAD_ZONE, SCAN_PROGRESS } from '../../../lib/terms/expense-upload.ts'
 import type { ReceiptScanResult } from '../../../lib/expense/types.ts'
@@ -62,6 +63,24 @@ test('실패 사유: 서버 사유가 먼저, 상태별 문구, 화면 말에 �
 test('같은 업로드 안의 같은 이미지는 앞 파일명으로, 서버 중복은 그대로, 중복은 선택 해제', () => {
   const out = markDuplicates([item('a.png'), item('b.png'), item('c.png', { imageHash: 'h2', totalAmount: 22000, duplicateOf: '저장된 정산 내역' }), failedItem('d.png', '실패')])
   assert.deepEqual(out.map((r) => [r.duplicateOf, r.selected]), [[null, true], ['a.png', false], ['저장된 정산 내역', false], [null, false]])
+})
+
+test('저장된 중복: 정산서에 든 영수증과 정산서 없이 저장한 영수증을 둘 다 잡는다', () => {
+  const service = readFileSync(new URL('../../../lib/expense/service.ts', import.meta.url), 'utf8')
+  // 서버가 싣는 표지와 화면이 알아보는 표지가 같아야 한다, 다르면 저장된 중복이 「같은 파일」로 보인다
+  assert.match(service, new RegExp(`const SAVED_DUPLICATE = '${SAVED_DUPLICATE}'`))
+  // 판정 질의가 settlement_id 로 거르면 정산서 없는 영수증을 놓친다
+  const fn = /async function savedDuplicateOf[\s\S]*?\n}\n/.exec(service)?.[0] ?? ''
+  assert.ok(fn.includes('from(RECEIPTS)'), '저장된 중복 판정 질의를 못 찾았다')
+  assert.ok(!fn.includes('settlement_id'), '저장된 중복 판정이 정산서 유무로 거른다')
+  const dup = /async function findDuplicateReceipts[\s\S]*?\n}\n/.exec(service)?.[0] ?? ''
+  assert.ok(dup.includes('from(RECEIPTS)') && !dup.includes('settlement_id'), '저장 409 판정이 정산서 유무로 거른다')
+
+  const out = markDuplicates([item('a.png', { duplicateOf: SAVED_DUPLICATE }), item('b.png', { imageHash: 'h9', totalAmount: 1 })])
+  assert.equal(isSavedDuplicate(out[0].duplicateOf), true)
+  assert.equal(out[0].selected, false)
+  assert.equal(isSavedDuplicate(out[1].duplicateOf), false)
+  assert.equal(isSavedDuplicate('a.png'), false)
 })
 
 test('추가 파일: 있는 파일명은 빼고 있던 줄과 같은 이미지는 중복', () => {
